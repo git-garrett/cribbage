@@ -338,7 +338,7 @@ def make_plist(spec: dict, internal_runner: Path, internal_spec: Path) -> dict:
     return {
         "Label": launch_label(spec),
         "ProgramArguments": [
-            "/usr/bin/python3",
+            str(Path(sys.executable).resolve()),
             str(internal_runner),
             "run",
             str(internal_spec),

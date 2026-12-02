@@ -273,6 +273,8 @@ class CribbageJobQueueTests(unittest.TestCase):
 
             self.assertTrue((root / "cribbage_job_queue.py").is_file())
             self.assertTrue((root / "job.json").is_file())
+            decoded = plistlib.loads((root / "com.strongcribbage.job.test-job.plist").read_bytes())
+            self.assertEqual(decoded["ProgramArguments"][0], str(Path(queue.sys.executable).resolve()))
             self.assertTrue(
                 (root / "com.strongcribbage.job.test-job.plist").is_file()
             )
