@@ -52,6 +52,7 @@ def run(root, folder):
     c, Backend, Player = dependencies(root)
     manifest = read(folder / 'manifest.json')
     verify(folder / 'input', manifest['inputFiles'])
+    verify(folder, manifest.get('selectionFiles', {}))
     for path, digest in read(root / 'config.json')['binaries'].items():
         from common import sha
         assert sha(path) == digest, f'Native binary changed: {path}'
@@ -89,7 +90,8 @@ def run(root, folder):
                 state.update(offset=min(offset + 512, len(rows)), accepted=state['accepted'] + accepted,
                              seconds=state['seconds'] + time.monotonic() - began)
                 c.publish(player, work, state)
-            player.teacher_cursor = next_cursors(manifest['before']['cursors'], rows)
+            player.teacher_cursor = next_cursors(manifest['before']['cursors'],
+                [row for row in rows if not row.get('replayed', False)])
         else:
             for stage in range(state['stage'], 2):
                 offset = state['offset'] if stage == state['stage'] else 0
@@ -115,10 +117,14 @@ def run(root, folder):
             import shutil
             shutil.rmtree(output)
         player.save(output)
-        save(folder / 'receipt.json', dict(status='complete', kind=manifest['kind'], arm=manifest['arm'],
+        receipt = dict(status='complete', kind=manifest['kind'], arm=manifest['arm'],
             checkpoint=str(output), cursors=player.teacher_cursor, seconds=state['seconds'],
             acceptedUpdates=state['accepted'], games=manifest.get('games', 0), epsilon=manifest.get('epsilon', 0),
-            wpFrozen=True, resultFiles=files(output), completedAt=time.time()))
+            wpFrozen=True, resultFiles=files(output), completedAt=time.time())
+        if manifest['kind'] == 'ace':
+            receipt.update(freshLabels=sum(not row.get('replayed', False) for row in rows),
+                           replayedLabels=sum(bool(row.get('replayed', False)) for row in rows))
+        save(folder / 'receipt.json', receipt)
     finally:
         player.close()
 

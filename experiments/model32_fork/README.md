@@ -16,7 +16,12 @@ always uses greedy actions.
 
 Each arm has its own Ace cursor and transactional checkpoints. No held-out Ace
 labels or held-out seed groups enter fitting. New labels have priority every
-cycle; old Ace labels are not replayed indefinitely. Retired Model 31 receives
+cycle. Each fresh batch adds up to one previously consumed, train-only Ace label
+per four fresh labels, with matching teacher identity and role proportions.
+Replay is sampled without replacement within a batch and interleaved with fresh
+labels. Old labels never advance fresh-label cursors or trigger training without
+a qualifying fresh batch. Selection, counts and policy are frozen in each
+transaction and survive configuration changes or interruption. Retired Model 31 receives
 no compute. The shared CPU Ace collector keeps its existing adaptive allocation.
 
 Every six hours, freeze both arms and compare each with unchanged original

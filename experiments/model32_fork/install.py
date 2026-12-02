@@ -68,6 +68,7 @@ def setup(root, old, repo):
     cfg = dict(schemaVersion=1, oldRuntime=str(old), database=str(old / 'teacher/labels.sqlite'),
         teacherIdentity=read(old / 'config.json')['teacherIdentity'], labelsPerRole=4096, minimumLabels=4096,
         epsilon=.1875, explorationGames=32, wpLearning=False, oldModel31Retired=True,
+        replay=dict(freshPerOld=4, seed=20261202),
         epsilonMeaning='Uniform legal-action sampling probability; may reselect the greedy action',
         randomnessSource=str(root / 'randomness-calibration.json'), historicalTaper=policy,
         python=read(old / 'checkpoint-config.json')['python'], archive=str(archive),

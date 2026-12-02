@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from common import ARMS, files, freeze, gpu_slot, guard, labels, read, reserve, save, verify
+from common import ARMS, files, freeze, gpu_slot, guard, labels, read, reserve, save, sha, verify
 
 child = None
 interrupted = False
@@ -46,7 +46,13 @@ def prepare(root, state, arm, kind, rows=None):
         manifest = dict(arm=arm, kind=kind, sequence=sequence, before=before,
                         inputFiles=freeze(before['checkpoint'], folder / 'input'))
         if kind == 'ace':
+            cfg = read(root / 'config.json')
+            if cfg.get('replay'):
+                from replay import mix
+                rows, manifest['replay'] = mix(cfg['database'], rows, before['cursors'],
+                    cfg['teacherIdentity'], before['aceRound'] + 1, cfg['replay'])
             save(folder / 'labels.json', dict(rows=rows))
+            manifest['selectionFiles'] = {'labels.json': sha(folder / 'labels.json')}
         else:
             cfg = read(root / 'config.json')
             manifest.update(games=cfg['explorationGames'], epsilon=cfg['epsilon'],
@@ -92,6 +98,12 @@ def complete(root, state, folder):
                  gpuSeconds=old['gpuSeconds'] + result['seconds'])
     if kind == 'ace':
         after['aceRound'] += 1
+        counts = manifest.get('replay', {})
+        fresh = result.get('freshLabels', counts.get('freshLabels'))
+        if fresh is None:
+            fresh = len(read(folder / 'labels.json')['rows'])
+        after['freshLabels'] = old.get('freshLabels', 0) + fresh
+        after['replayedLabels'] = old.get('replayedLabels', 0) + result.get('replayedLabels', 0)
     else:
         assert result['cursors'] == old['cursors'], 'Exploration consumed Ace labels'
         after['explorationRounds'] += 1
