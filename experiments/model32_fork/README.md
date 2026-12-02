@@ -40,4 +40,5 @@ interrupted transactions resume from their committed learning cursors.
 Validate orchestration with `python3 -m unittest discover -s
 experiments/model32_fork -p 'test_*.py'`. The native pilot compares the new
 C++ label loop with the former per-label API, including every weight and Adam
-array, then checks exploratory learning, frozen WP and completed-job resume.
+array within GPU numerical tolerance, then checks exploratory learning, frozen
+WP, interrupted publication and the actual baseline reporter/archive path.

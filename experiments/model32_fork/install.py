@@ -97,6 +97,8 @@ def setup(root, old, repo):
 
 def build(root):
     subprocess.run(['/Library/Developer/CommandLineTools/usr/bin/clang++', '-std=c++17', '-O2',
+                    '-isysroot', '/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk',
+                    '-isystem', '/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1',
                     '-Wall', '-Wextra', '-Werror', '-dynamiclib', str(root / 'ace_batch.cpp'),
                     '-o', str(root / 'build/libace_batch.dylib')], check=True)
     cfg = read(root / 'config.json')

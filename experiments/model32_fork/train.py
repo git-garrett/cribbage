@@ -124,6 +124,7 @@ def checkpoint(root, state):
             baseline='Unchanged original Model 31', epsilonDuringEvaluation=0,
             archive=str(Path(cfg['archive']) / 'checkpoints' / folder.name))
         save(folder / 'manifest.json', manifest)
+    if not (folder / 'job.json').exists():
         stages = []
         for name in ('verify-inputs', 'compare-ace', 'compare-explore', 'verify-results', 'report', 'archive'):
             receipt = name + '.json'
@@ -145,26 +146,44 @@ def checkpoint(root, state):
             shutil.rmtree(prior)
 
 
+def loop(root, cfg, state):
+    while not interrupted and not (root / 'STOP').exists():
+        guard(root)
+        # Recover a manifest written just before the coordinator pointer.
+        # Newly arrived Ace labels must not change that frozen transaction's kind.
+        if not state['active']:
+            for arm in ARMS:
+                pending = root / 'transactions' / arm / f"{state['arms'][arm]['transactions'] + 1:08d}"
+                if (pending / 'manifest.json').exists():
+                    assert read(pending / 'manifest.json')['before'] == state['arms'][arm]
+                    state['active'] = str(pending)
+                    save(root / 'state.json', state)
+                    break
+        if state['active']:
+            complete(root, state, Path(state['active']))
+            continue
+        checkpoint(root, state)
+        for arm in ARMS:
+            if interrupted or (root / 'STOP').exists():
+                break
+            rows = labels(cfg['database'], state['arms'][arm]['cursors'], cfg['labelsPerRole'],
+                          cfg['teacherIdentity'], state['arms'][arm]['aceRound'] + 1)
+            if len(rows) >= cfg['minimumLabels']:
+                complete(root, state, prepare(root, state, arm, 'ace', rows))
+        if not interrupted and not (root / 'STOP').exists():
+            complete(root, state, prepare(root, state, 'explore', 'explore'))
+
+
 def run(root):
     cfg = read(root / 'config.json')
     with (root / 'writer.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = read(root / 'state.json')
-        while not interrupted and not (root / 'STOP').exists():
-            guard(root)
-            if state['active']:
-                complete(root, state, Path(state['active']))
-                continue
-            checkpoint(root, state)
-            for arm in ARMS:
-                if interrupted or (root / 'STOP').exists():
-                    break
-                rows = labels(cfg['database'], state['arms'][arm]['cursors'], cfg['labelsPerRole'],
-                              cfg['teacherIdentity'], state['arms'][arm]['aceRound'] + 1)
-                if len(rows) >= cfg['minimumLabels']:
-                    complete(root, state, prepare(root, state, arm, 'ace', rows))
+        try:
+            loop(root, cfg, state)
+        except (InterruptedError, subprocess.CalledProcessError):
             if not interrupted and not (root / 'STOP').exists():
-                complete(root, state, prepare(root, state, 'explore', 'explore'))
+                raise
         save(root / 'stopped.json', dict(status='complete', at=time.time()))
 
 

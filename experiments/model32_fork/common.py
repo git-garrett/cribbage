@@ -29,6 +29,11 @@ def save(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     temp.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def sha(path):
@@ -119,8 +124,9 @@ def reserve(root, kind, sequence, count):
     """Pool reservations retain a unique seed slice after any interruption."""
     root = Path(root)
     cfg = read(root / 'config.json')
-    pool, offset = divmod(sequence - 1, 4096)
-    key = root.parent / f'{root.name}-{kind}-n{count}-pool{pool:06d}'
+    blocks = 16 if kind == 'benchmark' else 4096
+    pool, offset = divmod(sequence - 1, blocks)
+    key = root.parent / f'{root.name}-{kind}-n{count}-b{blocks}-pool{pool:06d}'
     ledger = root.parent / 'coordination/ordered-outcome-seed-reservations.json'
     prior = next((entry['ranges'] for entry in read(ledger, []) if entry['root'] == str(key)), None)
     if prior is None:
@@ -128,6 +134,6 @@ def reserve(root, kind, sequence, count):
                   'from prepare_run import reserve_seeds;print(json.dumps(reserve_seeds('
                   'Path(sys.argv[2]),Path(sys.argv[3]),Path(sys.argv[4]),sizes={sys.argv[5]:int(sys.argv[6])})))')
         prior = json.loads(subprocess.check_output([cfg['python'], '-c', script,
-            cfg['seedTools'], str(key), cfg['repo'], cfg['historicalSeeds'], kind, str(count * 4096)], text=True))
-    assert prior[kind][1] - prior[kind][0] + 1 == count * 4096
+            cfg['seedTools'], str(key), cfg['repo'], cfg['historicalSeeds'], kind, str(count * blocks)], text=True))
+    assert prior[kind][1] - prior[kind][0] + 1 == count * blocks
     return prior[kind][0] + offset * count

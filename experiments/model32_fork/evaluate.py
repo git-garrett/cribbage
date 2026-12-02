@@ -4,7 +4,7 @@ import shutil
 import sys
 import time
 
-from common import ARMS, files, guard, read, save, verify
+from common import ARMS, files, guard, read, save, sha, verify
 
 
 def outcomes(folder, arm, manifest):
@@ -26,6 +26,8 @@ def run(root, folder, stage):
     cfg, manifest = read(root / 'config.json'), read(folder / 'manifest.json')
     verify(folder, manifest['files'])
     verify(root / 'baseline', cfg['baselineFiles'])
+    for path, digest in cfg['binaries'].items():
+        assert sha(path) == digest, f'Native binary changed: {path}'
     if stage == 'verify-inputs':
         pass
     elif stage.startswith('compare-'):
@@ -35,6 +37,7 @@ def run(root, folder, stage):
         from native import Backend
         from runner import Player, Model31
         import campaign
+        campaign.pressure = lambda _root: guard(root)
         backend = Backend(root)
         player = Player.load(backend, folder / arm, True)
         opponent = None
