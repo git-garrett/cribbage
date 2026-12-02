@@ -9,6 +9,7 @@ from unittest import mock
 from common import files, next_cursors, read, save
 from replay import mix
 import train
+import deploy_replay
 
 
 class ReplayTests(unittest.TestCase):
@@ -70,6 +71,15 @@ class ReplayTests(unittest.TestCase):
             train.prepare(root, state, 'ace', 'ace', fresh[:4])
             self.assertEqual(files(folder), selection)
             self.assertEqual(read(folder / 'manifest.json')['replay']['freshPerOld'], 4)
+
+    def test_rollback_write_failure_still_attempts_restart_and_reports_both_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(deploy_replay.shutil, 'copy2', side_effect=OSError('restore failed')), mock.patch.object(deploy_replay, 'restart', side_effect=RuntimeError('restart failed')) as restart:
+                with self.assertRaises(ExceptionGroup) as caught:
+                    deploy_replay.restore_and_restart(root, root / 'backup', ['train.py'], {'train.py': True}, False)
+            restart.assert_called_once_with(root)
+            self.assertEqual([str(e) for e in caught.exception.exceptions], ['restore failed', 'restore failed', 'restart failed'])
 
 
 if __name__ == '__main__':

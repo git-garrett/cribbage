@@ -17,6 +17,25 @@ def restart(root):
     shutil.copy2(Path(spec['jobRoot']) / name, Path.home() / 'Library/LaunchAgents' / name)
 
 
+def restore_and_restart(root, backup, names, existed, replaced):
+    errors = []
+    if not replaced:
+        for name in [*names, 'config.json']:
+            try:
+                if name == 'config.json' or existed[name]:
+                    shutil.copy2(backup / name, root / name)
+                else:
+                    (root / name).unlink(missing_ok=True)
+            except Exception as error:
+                errors.append(error)
+    try:
+        restart(root)
+    except Exception as error:
+        errors.append(error)
+    if errors:
+        raise ExceptionGroup('Replay deployment recovery errors (restart was attempted)', errors)
+
+
 def deploy(root, setup):
     assert read(setup / 'pilot.json')['status'] == 'complete'
     verify(setup / 'payload', read(setup / 'payload-manifest.json'))
@@ -62,14 +81,7 @@ def deploy(root, setup):
         replaced = True
     finally:
         if stopped:
-            if not replaced:
-                for name in names:
-                    if existed[name]:
-                        shutil.copy2(backup / name, root / name)
-                    else:
-                        (root / name).unlink(missing_ok=True)
-                shutil.copy2(backup / 'config.json', root / 'config.json')
-            restart(root)
+            restore_and_restart(root, backup, names, existed, replaced)
         else:
             (root / 'STOP').unlink(missing_ok=True)
     save(setup / 'deploy.json', dict(status='complete', at=time.time(), replay=dict(freshPerOld=4, seed=20261202),
