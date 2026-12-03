@@ -1,0 +1,126 @@
+{
+  "asset": {
+    "manifestSha256": "fd77c8193dcc37978c0a213ed21d266973024f8aaa64557d99e497e9f6c6b26b",
+    "profiles": [
+      {
+        "index": 0,
+        "keepRows": 1820,
+        "unchangedPairs": 165295,
+        "allBroadRows": 1820
+      },
+      {
+        "index": 1,
+        "keepRows": 1820,
+        "unchangedPairs": 165295,
+        "allBroadRows": 1820
+      },
+      {
+        "index": 2,
+        "keepRows": 1820,
+        "unchangedPairs": 161530,
+        "allBroadRows": 569
+      },
+      {
+        "index": 3,
+        "keepRows": 1820,
+        "unchangedPairs": 161530,
+        "allBroadRows": 569
+      }
+    ],
+    "lateCases": 623,
+    "lateNllDeltaVsPrevious": -0.018152352889916526
+  },
+  "isolatedDiscardPlay": {
+    "early": {
+      "n": 256,
+      "changed": 0,
+      "peg": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0
+      },
+      "dealerWin": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0
+      },
+      "poneWin": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0
+      },
+      "wp": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0.0
+      },
+      "oneSided95UpperChangeFrequency": 0.011633876163163248
+    },
+    "late": {
+      "n": 512,
+      "changed": 3,
+      "peg": {
+        "improved": 0,
+        "worsened": 1,
+        "meanDifference": -0.009765625
+      },
+      "dealerWin": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0
+      },
+      "poneWin": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0
+      },
+      "wp": {
+        "improved": 0,
+        "worsened": 0,
+        "meanDifference": 0.0
+      }
+    }
+  },
+  "openingDiagnostic": {
+    "positions": 64,
+    "seed": 28412021,
+    "priorLeadReproduced": 64,
+    "changed": 25,
+    "effects": {
+      "Ace": {
+        "netPeggingPoints": {
+          "mean": -0.203125,
+          "exploratory95": [
+            -0.5273902618913171,
+            0.12114026189131705
+          ]
+        },
+        "nextDealWinPercentagePoints": {
+          "mean": -0.43098292225547497,
+          "exploratory95": [
+            -1.0560221370328806,
+            0.19405629252193057
+          ]
+        }
+      },
+      "28.4": {
+        "netPeggingPoints": {
+          "mean": -0.484375,
+          "exploratory95": [
+            -0.9421918017431572,
+            -0.026558198256842802
+          ]
+        },
+        "nextDealWinPercentagePoints": {
+          "mean": -0.9293063409509525,
+          "exploratory95": [
+            -1.78831129010053,
+            -0.07030139180137507
+          ]
+        }
+      }
+    },
+    "baselineManifest": "fd77c8193dcc37978c0a213ed21d266973024f8aaa64557d99e497e9f6c6b26b",
+    "diagnosticManifest": "9f471166510e2abb72bd929d7bcbae1c7765da667161854c3c5faf357cc6dd9a"
+  }
+}

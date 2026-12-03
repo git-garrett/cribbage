@@ -2,6 +2,7 @@
 """Package selected role/regime beliefs and assess matched early role controls."""
 import argparse
 import json
+import math
 from pathlib import Path
 import struct
 
@@ -76,11 +77,44 @@ def early_role_control(sweep, output):
         limitation='Reuses prior confirmation corpus; predictive evidence, not wins.'))
 
 
+def preserve_unseen_pairs(prior, posterior, seen):
+    """Keep each unseen discard at its broad probability before card depletion."""
+    row = prior.copy()
+    if seen:
+        mass = math.fsum(prior[pair] for pair in seen)
+        posterior_mass = math.fsum(posterior[pair] for pair in seen)
+        for pair in seen:
+            row[pair] = posterior[pair] * mass / posterior_mass
+    return row
+
+
+def pone_discard_profiles(sweep):
+    all_scores = s.load_profile(sweep/'output/fits/120')
+    base = {key: row for key, row in all_scores['early']['discards'].items() if key[0] == 'pone'}
+
+    def late_counts(filename):
+        bins = {score: s.decode(rows) for score, rows in s.prepared_data(sweep, filename).items()}
+        return s.aggregate(bins, low=CUTS['pone'] + 1)['discards']
+
+    training = late_counts('train.json.gz')
+    posteriors, audit = a.fit_group(base, training, late_counts('smoothing.json.gz'))
+    late = {key: preserve_unseen_pairs(prior, posteriors[key], training.get(key, {}))
+            for key, prior in base.items()}
+    provenance = dict(method='all-score prior; redistribute only observed pair mass',
+        lateStrength=audit['selected']['strength'],
+        allScoreFitSha256=h.file_digest(sweep/'output/fits/120/metadata.json'),
+        preparedCountsSummarySha256=h.file_digest(sweep/'output/prepared/summary.json'))
+    return base, late, provenance
+
+
 def package(sweep, output, model_root):
     selection = json.loads((sweep/'output/selection.json').read_bytes())
     if any(selection['best'][role] != cut for role, cut in CUTS.items()):
         raise ValueError('selected cutoffs differ from the frozen experiment')
     selected = {r: s.load_profile(sweep/'output/fits'/str(cut)) for r, cut in CUTS.items()}
+    pone_early, pone_late, pone_source = pone_discard_profiles(sweep)
+    selected['pone']['early']['discards'] = pone_early
+    selected['pone']['late']['discards'] = pone_late
     dpath = model_root/'rust/cribbage-shadow-engine/assets/model203-opponent-discards.bin'
     dbytes = dpath.read_bytes()
     if b.sha(dbytes) != 'efd7a4594a8c42fc0e332726d44e8ababf541b3eb80c4cbf8140b9629389dbad':
@@ -98,7 +132,7 @@ def package(sweep, output, model_root):
         metadata = dict(schemaVersion=2, modelVersion='28.4', suitedSection=original['suitedSection'],
             segmentationSelectionSha256=h.file_digest(sweep/'output/selection.json'),
             dealerLastEarly=109, poneLastEarly=111, profileIndex=index, suitPriorSha256=b.sha(dbytes),
-            prior='neutral foundation; early role fit, late update; unchanged verified suit evidence')
+            poneDiscards=pone_source, prior='role and score hold fits; dealer early/late discard fit; all-score based pone discards')
         hold_sources = [(sweep/'output/fits'/str(CUTS[role])/
                          (('late' if index & bit else 'early')+'-hold.bin')).read_bytes()
                         for role, bit in [('dealer', 1), ('pone', 2)]]
@@ -118,7 +152,7 @@ def package(sweep, output, model_root):
     b.write_json(output/'manifest.json', dict(schemaVersion=1, modelVersion='28.4',
         dealerLastEarly=109, poneLastEarly=111, regimeScore='hand-start', profiles=profiles,
         selectionSha256=h.file_digest(sweep/'output/selection.json'),
-        parentReportSha256=h.file_digest(sweep/'output/report.json'),
+        parentReportSha256=h.file_digest(sweep/'output/report.json'), poneDiscards=pone_source,
         suitPriorSha256=b.sha(dbytes), productionActivated=False))
 
 

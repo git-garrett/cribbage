@@ -44,6 +44,18 @@ class ResumeCoverage(unittest.TestCase):
                 missing_ranges(indices, 3)
 
 
+class PoneDiscardFallback(unittest.TestCase):
+    def test_late_update_preserves_unseen_pairs_and_redistributes_observed_mass(self):
+        from prepare_model284_role_benchmark import preserve_unseen_pairs
+        prior = {'AA': .25, 'AK': .25, 'KK': .5}
+        posterior = {'AA': .6, 'AK': .2, 'KK': .2}
+        row = preserve_unseen_pairs(prior, posterior, {'AA': 9, 'AK': 1})
+        self.assertEqual(row['KK'], .5)
+        self.assertAlmostEqual(row['AA'], .375)
+        self.assertAlmostEqual(row['AK'], .125)
+        self.assertEqual(preserve_unseen_pairs(prior, posterior, {}), prior)
+
+
 class IntegerHoldPackaging(unittest.TestCase):
     def test_role_splice_preserves_selected_integer_weights(self):
         # Deliberately unequal totals would change if probabilities were

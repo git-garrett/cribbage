@@ -28,8 +28,13 @@ and adds score regimes, rather than introducing role separation from scratch.
 | Dealer | 0–109 | 110–120 |
 | Pone | 0–111 | 112–120 |
 
-The early tables use qualified early evidence and complete smoothed physical
-support. Late tables update their corresponding early prior with late evidence.
+The hand tables and dealer discard tables use qualified early evidence and
+update the early prior with late observations. Pone discard estimates use
+qualified training hands from all scores as their base. From 112 onward,
+only discard pairs observed with that keep in late training share the late
+adjustment. Every other pair retains its broad probability before known-card
+conditioning. An entire keep with no late evidence uses its full broad row.
+See the [revised package and validation](research/model284-pone-all-data.md).
 Scores are public start-of-hand scores, before heels/pegging, and each regime
 stays fixed for the hand and hypothetical continuations. Both roles have their
 own probabilities in all four early/late combinations.
@@ -71,7 +76,8 @@ See [the correction preparation record](research/model284-correction-preparation
   execution correction; the speed fix is not a new strategy experiment.
 - The first paired pilot completed 1,024 games: 519 wins versus 505 for Ace,
   without a statistically established gain.
-- The independent confirmation completed all 10,000 games and archive checks:
+- The independent confirmation of the earlier, early-prior discard profiles
+  completed all 10,000 games and archive checks:
   **4,990 wins versus 5,010**, or **49.90%**. Its anytime-valid 95% paired
   confidence sequence was **48.96%–50.84%**; no early-stop boundary was reached.
   It establishes neither improvement nor regression. The frozen pre-fix run
