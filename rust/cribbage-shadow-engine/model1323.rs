@@ -48,7 +48,7 @@ pub const CORRECTION_INPUT_CHECKSUMS: [u64; 5] = [
 /// Production never samples. Finite budgets are retained only for diagnostic
 /// comparisons through the explicit forecast interface.
 pub const LIVE_WORLD_BUDGET: usize = usize::MAX;
-const MODEL203_HOLD_SHA256: &str = "192d43b7712e1f16bf0ba0991df14aaf646c2a44cd43f7e917d6ac8689cc375e";
+pub(crate) const MODEL203_HOLD_SHA256: &str = "192d43b7712e1f16bf0ba0991df14aaf646c2a44cd43f7e917d6ac8689cc375e";
 const MODEL203_DECLINE_SHA256: &str = "36fc42ab1dd5696236b534fccdda6d21be0deda5193da2ceafa3f1ead3e0a92a";
 
 /// One actor's current-hand card population and conditioned discard prior,
@@ -182,6 +182,10 @@ impl PreparedDecision<'_> {
         score_blocks::forecast_with_opening(self.assets,self.observation,&self.hands,actions,true)
     }
 
+    pub(crate) fn forecast_score_blocks_exact_tables(&self, actions:&[RankPegAction])->Result<Vec<ScoreBlockForecast>,String>{
+        score_blocks::forecast_with_exact_tables(self.assets,self.observation,&self.hands,actions)
+    }
+
     pub(crate) fn forecast_score_blocks_conditioned(&self, actions: &[RankPegAction]) -> Result<Vec<ScoreBlockForecast>, String> {
         score_blocks::forecast_conditioned(self.assets, self.observation, &self.hands, actions)
     }
@@ -259,6 +263,37 @@ impl PreparedDecision<'_> {
 }
 
 impl PolicyAssets {
+    /// Candidate-position validation only; never selected by production dispatch.
+    #[cfg(test)]
+    pub(crate) fn with_model284_test_beliefs(directory: &Path, candidate: &Path) -> Result<Self, String> {
+        let hold_path = candidate.join("late-hold.bin");
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(candidate.join("manifest.json")).map_err(|e| e.to_string())?
+        ).map_err(|e| e.to_string())?;
+        for name in ["late-hold.bin", "late-discards.bin"] {
+            let bytes=fs::read(candidate.join(name)).map_err(|e| e.to_string())?;
+            if manifest["assets"][name]["sha256"] != format!("{:x}", Sha256::digest(bytes)) {
+                return Err("candidate asset differs from its manifest".into());
+            }
+        }
+        let discard_bytes = fs::read(candidate.join("late-discards.bin")).map_err(|e| e.to_string())?;
+        Self::with_model284_beliefs(directory, &hold_path, &discard_bytes)
+    }
+
+    pub(crate) fn with_model284_beliefs(directory: &Path, hold: &Path, discards: &[u8]) -> Result<Self, String> {
+        let mut assets = Self::load_model205(directory)?;
+        let packed = crate::model203_discards::Model203DiscardAsset::decode_model284_candidate(discards)?;
+        assets.beliefs = Model91EmpiricalBeliefs::load_model203(hold)?;
+        assets.suit_rates = Some(packed.suits.clone());
+        assets.discards = OpponentDiscardPrior::Smoothed(packed);
+        let mut fingerprint = Sha256::new();
+        fingerprint.update(assets.discard_asset_sha256);
+        fingerprint.update(fs::read(hold).map_err(|e| e.to_string())?);
+        fingerprint.update(discards);
+        assets.discard_asset_sha256 = fingerprint.finalize().into();
+        Ok(assets)
+    }
+
     pub(crate) fn prepare_decision<'a>(
         &'a self,
         observation: &'a Model132Observation,
@@ -1326,6 +1361,33 @@ fn rollout_candidate(
 mod tests {
     use super::*;
     use crate::model132::{choose_for_state, rollout_model132_world};
+
+    #[test]
+    fn model284_crib_lookup_matches_direct_keep_mixture_for_each_possible_cut() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let assets = PolicyAssets::load_model205(&directory).unwrap();
+        let lookup = crate::model284_crib_ranks::RankTable::load(&directory.join(crate::model284_crib_ranks::NAME)).unwrap();
+        for known in [[0, 0, 0, 0, 4, 4, 4], [0, 3, 4, 6, 8, 9, 12], [10, 10, 11, 11, 12, 12, 12]] {
+            let available = hand(&known).map(|n| 4 - n);
+            for (actor, opponent) in [(Role::Pone, Role::Dealer), (Role::Dealer, Role::Pone)] {
+                let stored = lookup.row(opponent, &available).unwrap();
+                let hands = assets.opening_keep_weights(opponent, &available).unwrap();
+                for cut_index in 0..7 {
+                    if cut_index > 0 && known[cut_index] == known[cut_index-1] { continue; }
+                    let mut six = known.to_vec();
+                    let (mut observation, _) = opening();
+                    observation.turn_rank = six.remove(cut_index) as u8;
+                    observation.role = actor;
+                    observation.own_remaining = hand(&six[..4]);
+                    observation.own_discards = hand(&six[4..]);
+                    let direct = assets.opponent_discard_weights(&observation, &hands).unwrap();
+                    for (p, q) in stored.iter().zip(direct) {
+                        assert_eq!(*p, f64::from(q as f32));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn model207_discard_mixture_preserves_each_keeps_posterior_mass() {
