@@ -49,7 +49,7 @@ its 32 fixed fixtures. Native forecast parity passed all eight role/regime
 cases; the old and corrected workers also returned exactly equal actions, EVs
 and win probabilities on all eight matched opening cases.
 
-Three warm repetitions per worker and position, with balanced execution order,
+Three warm repetitions per worker and position, with varied execution order,
 produced these mean model-call times:
 
 | Opening | Before | Corrected | Time reduction |
