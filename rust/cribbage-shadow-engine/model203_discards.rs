@@ -138,15 +138,20 @@ impl Model203DiscardAsset {
         Ok(Self { per_combination, pairs, suits: suits.try_into().map_err(|_| "missing suit role")?, fingerprint: hash })
     }
 
+    pub(crate) fn per_physical_pair(&self, role: Role, keep: &[u8; 13]) -> Result<&[f64], String> {
+        let row = keep_index(keep)? + if role == Role::Dealer { 0 } else { 1820 };
+        Ok(&self.per_combination[row * 91..(row + 1) * 91])
+    }
+
     pub(crate) fn conditioned(&self, role: Role, keep: &[u8; 13], own_six: &[u8; 13], cut: u8) -> Result<Vec<([u8; 13], f64)>, String> {
         if cut >= 13 { return Err("invalid cut rank".into()); }
-        let index = keep_index(keep)? + if role == Role::Dealer { 0 } else { 1820 };
+        let weights = self.per_physical_pair(role, keep)?;
         let mut available = [0; 13];
         for rank in 0..13 {
             available[rank] = 4_u8.checked_sub(keep[rank]).and_then(|n| n.checked_sub(own_six[rank])).ok_or("impossible hidden world")?;
         }
         let mut variants = Vec::with_capacity(91);
-        for ((discard, a, b), weight) in self.pairs.iter().zip(&self.per_combination[index*91..(index+1)*91]) {
+        for ((discard, a, b), weight) in self.pairs.iter().zip(weights) {
             let x = available[*a];
             let combinations = if a == b { f64::from(x * x.saturating_sub(1))/2.0 } else { f64::from(x * available[*b]) };
             let copies = available[cut as usize].saturating_sub(discard[cut as usize]);

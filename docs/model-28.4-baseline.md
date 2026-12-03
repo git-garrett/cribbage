@@ -18,19 +18,37 @@ beliefs unless a candidate belief manifest is active.
 
 ## Discard-time crib forecast
 
-For each possible cut, 28.4 removes its own six cards and the cut from the
-deck. Each legal opponent pair keeps its share of the full-deck role prior.
-A same-rank pair has six physical realizations. A distinct-rank pair has four
-same-suit and twelve mixed-suit realizations, weighted by the observed suit
-rate for those ranks and the opponent’s role. The evaluator normalizes the
-surviving mass once per cut and scores it for each candidate, including crib
-flushes and nobs. Recommendations and selected-discard reviews share this path.
+Before play, the builder averages the opponent’s discard probabilities over all
+compatible four-rank keeps, separately for dealer and pone. It takes opening
+keep weights from `model203-hold.bin` and conditional discard probabilities
+from `model203-opponent-discards.bin`, the pinned inputs used by the discard
+evaluator. For each keep it removes known ranks, normalizes its legal discards,
+then mixes those probabilities using the keep’s depleted opening weight.
 
-The rank prior here still pools across opponent keeps. The existing discard
-asset stores rank-pair probabilities by role and four kept ranks. A future
-discard evaluator can use those rows and weight plausible keeps using the
-known deal and hypothetical cut. Historical match results below predate the
-depletion change.
+The key is the rank multiset of our six cards plus the hypothetical cut.
+Removing the cut first is equivalent to weighting each possible discard by
+the number of cut-rank cards left afterward. The proportionality factor is
+constant within a keep and cancels on normalization. All 49,205 legal
+seven-card rank multisets fit in one 35,821,248-byte asset covering both
+opponent roles and 91 discard pairs. The binary stores IEEE little-endian
+float32 probabilities, with the `M284CR01` header, lexicographic rank-count
+order, dealer first and pone second. Its SHA-256 is
+`abb9f3d08c546e3ed3fc47d0d9dcada917109bb1ba3777f3d705d45a73ff9c6d`.
+
+At decision time, the evaluator spreads each rank-pair probability over its
+remaining physical pairs. For distinct ranks it weights each suited pair by
+the empirical suited rate divided by 1/4, and each mixed pair by the
+empirical mixed rate divided by 3/4. Normalizing across the remaining pairs
+conditions on the exact known suits without applying rank depletion twice.
+The resulting forecast, including flushes and nobs, is shared across the 15
+discard candidates and used by selected-discard reviews. The segmented
+pegging profiles have a separate activation path. Historical match results
+below predate this discard forecast.
+
+Rebuild with `cargo run --release --manifest-path rust/Cargo.toml -p cribbage-shadow-engine --example build_model284_crib_ranks -- rust/cribbage-shadow-engine/assets /tmp/model284-crib-ranks.bin`.
+The builder checks the pinned source assets and support and normalization of
+every output row. Regression tests compare stored probabilities to direct
+keep-by-keep forecasts and independently score the physical crib outcomes.
 
 ## Experimental belief refresh
 
@@ -82,8 +100,8 @@ the normalization-capable builder and a separate checksum-gated 28.4 reader and
 dispatch are prepared. **The full replacement discard-correction asset has not
 been built or activated.** The candidate uses historical
 `model1323-corrections.bin` for the pegging component of its discard forecasts.
-Opponent-keep conditioning, correlated outcomes and pegging score-out order
-remain open for discard evaluation.
+Joint hand/crib/pegging outcomes and pegging score-out order remain open for
+discard evaluation.
 See [the correction preparation record](research/model284-correction-preparation.md).
 
 ## Validation and current status

@@ -10,6 +10,7 @@ pub mod joint_scores;
 pub mod model;
 pub mod model132;
 pub mod model1323;
+pub mod model284_crib_ranks;
 mod model284_corrections;
 mod model284_beliefs;
 #[cfg(test)]

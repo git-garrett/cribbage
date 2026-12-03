@@ -48,7 +48,7 @@ pub const CORRECTION_INPUT_CHECKSUMS: [u64; 5] = [
 /// Production never samples. Finite budgets are retained only for diagnostic
 /// comparisons through the explicit forecast interface.
 pub const LIVE_WORLD_BUDGET: usize = usize::MAX;
-const MODEL203_HOLD_SHA256: &str = "192d43b7712e1f16bf0ba0991df14aaf646c2a44cd43f7e917d6ac8689cc375e";
+pub(crate) const MODEL203_HOLD_SHA256: &str = "192d43b7712e1f16bf0ba0991df14aaf646c2a44cd43f7e917d6ac8689cc375e";
 const MODEL203_DECLINE_SHA256: &str = "36fc42ab1dd5696236b534fccdda6d21be0deda5193da2ceafa3f1ead3e0a92a";
 
 /// One actor's current-hand card population and conditioned discard prior,
@@ -1361,6 +1361,33 @@ fn rollout_candidate(
 mod tests {
     use super::*;
     use crate::model132::{choose_for_state, rollout_model132_world};
+
+    #[test]
+    fn model284_crib_lookup_matches_direct_keep_mixture_for_each_possible_cut() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let assets = PolicyAssets::load_model205(&directory).unwrap();
+        let lookup = crate::model284_crib_ranks::RankTable::load(&directory.join(crate::model284_crib_ranks::NAME)).unwrap();
+        for known in [[0, 0, 0, 0, 4, 4, 4], [0, 3, 4, 6, 8, 9, 12], [10, 10, 11, 11, 12, 12, 12]] {
+            let available = hand(&known).map(|n| 4 - n);
+            for (actor, opponent) in [(Role::Pone, Role::Dealer), (Role::Dealer, Role::Pone)] {
+                let stored = lookup.row(opponent, &available).unwrap();
+                let hands = assets.opening_keep_weights(opponent, &available).unwrap();
+                for cut_index in 0..7 {
+                    if cut_index > 0 && known[cut_index] == known[cut_index-1] { continue; }
+                    let mut six = known.to_vec();
+                    let (mut observation, _) = opening();
+                    observation.turn_rank = six.remove(cut_index) as u8;
+                    observation.role = actor;
+                    observation.own_remaining = hand(&six[..4]);
+                    observation.own_discards = hand(&six[4..]);
+                    let direct = assets.opponent_discard_weights(&observation, &hands).unwrap();
+                    for (p, q) in stored.iter().zip(direct) {
+                        assert_eq!(*p, f64::from(q as f32));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn model207_discard_mixture_preserves_each_keeps_posterior_mass() {

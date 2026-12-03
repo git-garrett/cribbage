@@ -157,24 +157,31 @@ impl Model203CribTable {
 
     /// Available cards exclude our six cards and this hypothetical cut.
     pub(crate) fn discard_crib_cut(
-        &self, role: Role, cut: Card, available: &[Card], rates: &SuitedDiscardRates,
+        &self, prior: &[f64; PAIRS], cut: Card, available: &[Card], rates: &SuitedDiscardRates,
     ) -> Result<DiscardCribCut<'_>, String> {
-        let prior = &self.probabilities[if role == Role::Dealer { 1 } else { 0 }];
+        // The lookup already conditions on rank depletion. Split that mass over
+        // surviving physical pairs, then apply the likelihood of their exact suits.
+        let counts = crate::cards::rank_counts(available);
+        let per_pair: [f64; PAIRS] = std::array::from_fn(|i| {
+            let [a, b] = self.pairs[i];
+            let n = counts[a as usize];
+            let count = if a == b { n * n.saturating_sub(1) / 2 } else { n * counts[b as usize] };
+            if count == 0 { 0.0 } else { prior[i] / f64::from(count) }
+        });
         let mut mass = [[[0.0; 2]; 2]; PAIRS];
         let mut total = 0.0;
         for (i, a) in available.iter().enumerate() {
             for b in &available[i + 1..] {
                 let pair = pair_index(a.rank, b.rank);
-                // Allocate each group's prior across its full-deck physical
-                // realizations. Removing a card then removes exactly its mass.
-                let fraction = if a.rank == b.rank {
-                    1.0 / 6.0
+                // For distinct ranks uniform suits give 1/4 suited and 3/4 mixed.
+                let likelihood = if a.rank == b.rank {
+                    1.0
                 } else if a.suit == b.suit {
-                    rates.rate_at(pair) / 4.0
+                    rates.rate_at(pair) / 0.25
                 } else {
-                    (1.0 - rates.rate_at(pair)) / 12.0
+                    (1.0 - rates.rate_at(pair)) / 0.75
                 };
-                let weight = prior[pair] * fraction;
+                let weight = per_pair[pair] * likelihood;
                 let nobs = usize::from((a.rank == 10 && a.suit == cut.suit)
                     || (b.rank == 10 && b.suit == cut.suit));
                 let flush = usize::from(a.suit == cut.suit && b.suit == cut.suit);
@@ -330,11 +337,14 @@ mod tests {
         // A pair of fives, three queens, and a jack. Changing the cut can
         // eliminate a rank, remove the last suited realization, or allow nobs.
         let hand = cards_from_ids(&[4, 17, 11, 24, 37, 10]).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(crate::model284_crib_ranks::NAME);
+        let lookup = crate::model284_crib_ranks::RankTable::load(&path).unwrap();
         for cut in cards_from_ids(&[50, 5, 31]).unwrap() {
             let available: Vec<_> = deck.iter().copied().filter(|c| *c != cut && !hand.contains(c)).collect();
-            for (role, opponent) in [(Role::Dealer, 1), (Role::Pone, 0)] {
-                let forecast = table.discard_crib_cut(role, cut, &available, &rates).unwrap();
-                assert!(table.discard_crib_cut(role, cut, &[], &rates).is_err());
+            for opponent in [Role::Dealer, Role::Pone] {
+                let prior = lookup.row(opponent, &crate::cards::rank_counts(&available)).unwrap();
+                let forecast = table.discard_crib_cut(&prior, cut, &available, &rates).unwrap();
+                assert!(table.discard_crib_cut(&prior, cut, &[], &rates).is_err());
                 for (i, a) in hand.iter().enumerate() {
                     for b in &hand[i + 1..] {
                         let mut expected = [0.0; 30];
@@ -344,7 +354,11 @@ mod tests {
                             let class_share = if x.rank == y.rank { 1.0 }
                                 else if x.suit == y.suit { rates.rate_at(index) }
                                 else { 1.0 - rates.rate_at(index) };
-                            let weight = table.probabilities[opponent][index] * class_share / pairs.len() as f64;
+                            let legal = classes[2*index..2*index+2].iter().flatten()
+                                .filter(|[c,d]| available.contains(c) && available.contains(d)).count();
+                            if legal == 0 { continue; }
+                            let all = classes[2*index].len() + classes[2*index+1].len();
+                            let weight = prior[index] * all as f64 / legal as f64 * class_share / pairs.len() as f64;
                             for [x, y] in pairs {
                                 if !available.contains(x) || !available.contains(y) { continue; }
                                 let points = score_hand(&[*a, *b, *x, *y], cut, true);

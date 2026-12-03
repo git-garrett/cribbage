@@ -262,6 +262,7 @@ struct RuntimeTables {
     hold: OnceLock<Model13HoldTable>,
     crib_rank: OnceLock<CribRankDiscardTables>,
     crib_rank203: OnceLock<CribRankDiscardTables>,
+    crib_ranks284: OnceLock<Result<crate::model284_crib_ranks::RankTable, String>>,
     crib_tripolicy14: OnceLock<CribTripolicyTable>,
     policy16: OnceLock<Option<PolicyArtifact>>,
     scorer163: OnceLock<Option<Model162ActionScorer>>,
@@ -2089,7 +2090,11 @@ fn model20_discard_context_with_scores<'a>(
     let opponent_role = other_role(input.role);
     let suit_rates = policy.suited_discard_rates(opponent_role)?;
     let crib_table = if input.model == MODEL_28_4 {
-        Some(tables.crib_for_model(input)?.indexed.as_ref().ok_or("28.4 requires indexed crib scores")?)
+        let ranks = tables.crib_ranks284.get_or_init(|| {
+            crate::model284_crib_ranks::RankTable::load(&tables.asset_path(crate::model284_crib_ranks::NAME))
+        }).as_ref().map_err(Clone::clone)?;
+        let scores = tables.crib_for_model(input)?.indexed.as_ref().ok_or("28.4 requires indexed crib scores")?;
+        Some((scores, ranks))
     } else {
         None
     };
@@ -2105,11 +2110,12 @@ fn model20_discard_context_with_scores<'a>(
         std::array::from_fn(|_| None);
     for cut in &deck {
         let available: Vec<_> = deck.iter().copied().filter(|card| card != cut).collect();
-        if let (Some(table), Some(cribs)) = (crib_table, &mut depleted_cribs) {
-            cribs.push(table.discard_crib_cut(input.role, *cut, &available, suit_rates)?);
-        }
         let suit_counts = rank_suit_counts_excluding(&available, *cut);
         let rank_totals = rank_totals_from_suit_counts(&suit_counts);
+        if let (Some((scores, ranks)), Some(cribs)) = (crib_table, &mut depleted_cribs) {
+            let prior = ranks.row(opponent_role, &rank_totals)?;
+            cribs.push(scores.discard_crib_cut(&prior, *cut, &available, suit_rates)?);
+        }
         let cached = &mut scored_by_cut_rank[cut.rank as usize];
         if cached.is_none() {
             *cached = Some(
@@ -6811,6 +6817,7 @@ impl RuntimeTables {
             hold: OnceLock::new(),
             crib_rank: OnceLock::new(),
             crib_rank203: OnceLock::new(),
+            crib_ranks284: OnceLock::new(),
             crib_tripolicy14: OnceLock::new(),
             policy16: OnceLock::new(),
             scorer163: OnceLock::new(),
