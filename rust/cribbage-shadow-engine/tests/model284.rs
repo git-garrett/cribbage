@@ -104,24 +104,28 @@ fn model284_matches_production_pegging_and_all_review_paths() {
 
 #[test]
 #[ignore = "requires the installed full production correction asset"]
-fn model284_matches_production_discard_and_review() {
+fn model284_discard_and_review_apply_depletion_with_production_corrections() {
     let root = root();
     for role in ["dealer", "pone"] {
         let fields =
             format!("kind=discard;role={role};aiHand=0,4,8,12,16,20;aiScore=75;humanScore=82");
         let baseline = parse_decision_input(&format!("model={MODEL_28_3_FAST};{fields}")).unwrap();
         let candidate = parse_decision_input(&format!("model={MODEL_28_4};{fields}")).unwrap();
-        let expected = evaluate_decision(&baseline, &root).unwrap();
-        assert_exact(&evaluate_decision(&candidate, &root).unwrap(), &expected);
+        let chosen = evaluate_decision(&candidate, &root).unwrap();
+        let Decision::Discard { card_ids, .. } = &chosen else { panic!("expected discard") };
+        assert_exact(&chosen, &evaluate_selected_decision(&candidate, card_ids, &root).unwrap());
         for cards in [&[0, 4][..], &[16, 20][..]] {
-            let before = review_decision(&baseline, cards, &root).unwrap();
+            let before = evaluate_selected_decision(&baseline, cards, &root).unwrap();
             let after = review_decision(&candidate, cards, &root).unwrap();
-            assert_exact(&after.selected, &before.selected);
-            assert_exact(&after.recommended, &before.recommended);
-            assert_exact(
-                &evaluate_selected_decision(&candidate, cards, &root).unwrap(),
-                &before.selected,
-            );
+            assert_exact(&after.recommended, &chosen);
+            assert_exact(&after.selected, &evaluate_selected_decision(&candidate, cards, &root).unwrap());
+            let values = |decision: &Decision| match decision {
+                Decision::Discard { ev: Some(ev), win_probability: Some(wp), .. } => (*ev, *wp),
+                _ => panic!("expected valued discard"),
+            };
+            let (ev, wp) = values(&after.selected);
+            assert!(wp.is_finite() && (0.0..=1.0).contains(&wp));
+            assert!((ev - values(&before).0).abs() > 1e-8);
         }
     }
 }

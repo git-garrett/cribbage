@@ -4,8 +4,8 @@
 `d68457dd9b3fd4afd8f8cc9537b3a9fb3143d869`. It has a separate experimental
 model identity (`schell_table-peg_table-28.4`, CLI alias `28.4`), explicit API
 selection and saved-game/review support. Production Ace and Dynamic delegates
-retain their existing model defaults. Without an opt-in candidate manifest,
-28.4 continues to delegate to the baseline.
+retain their existing model defaults. 28.4 uses its own discard-time crib forecast by default. Pegging uses baseline
+beliefs unless a candidate belief manifest is active.
 
 ## Implemented correctness changes
 
@@ -15,6 +15,22 @@ retain their existing model defaults. Without an opt-in candidate manifest,
   instead of a fabricated certain four-point crib or a default 50% win probability.
 - Complete cut support and finite, nonnegative, positive-mass distributions are
   checked consistently. Valid inputs retain their intended behavior.
+
+## Discard-time crib forecast
+
+For each possible cut, 28.4 removes its own six cards and the cut from the
+deck. Each legal opponent pair keeps its share of the full-deck role prior.
+A same-rank pair has six physical realizations. A distinct-rank pair has four
+same-suit and twelve mixed-suit realizations, weighted by the observed suit
+rate for those ranks and the opponent’s role. The evaluator normalizes the
+surviving mass once per cut and scores it for each candidate, including crib
+flushes and nobs. Recommendations and selected-discard reviews share this path.
+
+The rank prior here still pools across opponent keeps. The existing discard
+asset stores rank-pair probabilities by role and four kept ranks. A future
+discard evaluator can use those rows and weight plausible keeps using the
+known deal and hypothetical cut. Historical match results below predate the
+depletion change.
 
 ## Experimental belief refresh
 
@@ -64,9 +80,10 @@ See [the speed-fix validation](research/model284-execution-speed-fix.md).
 Clean, smoothed correction-builder inputs, source-qualified decline evidence,
 the normalization-capable builder and a separate checksum-gated 28.4 reader and
 dispatch are prepared. **The full replacement discard-correction asset has not
-been built or activated.** The candidate still uses the historical
-`model1323-corrections.bin` for discard forecasts. Its old continuation-policy,
-discard-time correlation, score-out and conditioning limitations remain.
+been built or activated.** The candidate uses historical
+`model1323-corrections.bin` for the pegging component of its discard forecasts.
+Opponent-keep conditioning, correlated outcomes and pegging score-out order
+remain open for discard evaluation.
 See [the correction preparation record](research/model284-correction-preparation.md).
 
 ## Validation and current status

@@ -669,12 +669,9 @@ pub fn parse_decision_input(input_text: &str) -> Result<DecisionInput, String> {
 }
 
 // Normalize execution only; callers retain their recorded model identity.
-// 28.4 starts as an exact copy of production Ace, including optional opening
-// acceleration. Future 28.4 strategy changes must branch here and bind assets
-// to the changed policy before removing this baseline delegation.
+// Pegging keeps the 28.3 execution paths with optional segmented beliefs.
 fn with_execution_model(input: &DecisionInput) -> Result<Option<DecisionInput>, String> {
-    let baseline284 = input.model == MODEL_28_4
-        && (input.kind == DecisionKind::Peg || crate::model284_corrections::configured_manifest().is_none());
+    let baseline284 = input.model == MODEL_28_4 && input.kind == DecisionKind::Peg;
     let accelerated283 = input.kind == DecisionKind::Peg && input.model == MODEL_28_3
         && input.model284_segment.is_none()
         && std::env::var_os("CRIBBAGE_283_FAST_ASSET").is_some_and(|p| !p.is_empty());
@@ -2048,19 +2045,16 @@ fn recommend_discard_model284(
     selected_card_ids: Option<&[u8]>,
 ) -> Result<Decision, String> {
     let histogram = tables.corrections284()?;
-    // Only the discard correction changes. Known-card show/crib, board WP,
-    // tie rules, and all pegging retain the 28.3.fast baseline.
-    let mut baseline = input.clone();
-    baseline.model = MODEL_28_3_FAST.into();
-    let mut board = BoardModel::from_board_matrix(Arc::clone(tables.board_for_model1323(&baseline)?));
-    let show = model20_discard_context(&baseline, tables)?;
+    let mut board = BoardModel::from_board_matrix(Arc::clone(tables.board_for_model1323(input)?));
+    let show = model20_discard_context(input, tables)?;
     recommend_discard_model1323_with_assets(
-        &baseline, histogram, tables.crib_for_model(&baseline)?, &mut board,
+        input, histogram, tables.crib_for_model(input)?, &mut board,
         selected_card_ids, show.as_ref(),
     )
 }
 
 struct Model20DiscardContext<'a> {
+    depleted_cribs: Option<Vec<crate::model203_crib::DiscardCribCut<'a>>>,
     opponent_hands: Vec<Vec<(i32, f64)>>,
     suit_rates: &'a crate::model20_discards::SuitedDiscardRates,
 }
@@ -2075,7 +2069,7 @@ fn model20_discard_context<'a>(
     tables: &'a RuntimeTables,
 ) -> Result<Option<Model20DiscardContext<'a>>, String> {
     model20_discard_context_with_scores(input, tables, |ranks, cut| {
-        if matches!(input.model.as_str(), MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+        if matches!(input.model.as_str(), MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
             crate::cards::score_four_rank_counts(ranks, cut.rank) as i32
         } else {
             score_hand_rank_only(&cards_for_rank_counts_for_scoring(ranks), cut) as i32
@@ -2088,11 +2082,18 @@ fn model20_discard_context_with_scores<'a>(
     tables: &'a RuntimeTables,
     rank_score: impl Fn(&[u8; 13], Card) -> i32,
 ) -> Result<Option<Model20DiscardContext<'a>>, String> {
-    if !matches!(input.model.as_str(), MODEL_20_0 | MODEL_20_1 | MODEL_20_2 | MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+    if !matches!(input.model.as_str(), MODEL_20_0 | MODEL_20_1 | MODEL_20_2 | MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
         return Ok(None);
     }
     let policy = tables.pegging_policy_assets(input)?;
     let opponent_role = other_role(input.role);
+    let suit_rates = policy.suited_discard_rates(opponent_role)?;
+    let crib_table = if input.model == MODEL_28_4 {
+        Some(tables.crib_for_model(input)?.indexed.as_ref().ok_or("28.4 requires indexed crib scores")?)
+    } else {
+        None
+    };
+    let mut depleted_cribs = crib_table.map(|_| Vec::with_capacity(46));
     let deck: Vec<_> = full_deck()
         .into_iter()
         .filter(|card| !input.ai_hand.contains(card))
@@ -2104,6 +2105,9 @@ fn model20_discard_context_with_scores<'a>(
         std::array::from_fn(|_| None);
     for cut in &deck {
         let available: Vec<_> = deck.iter().copied().filter(|card| card != cut).collect();
+        if let (Some(table), Some(cribs)) = (crib_table, &mut depleted_cribs) {
+            cribs.push(table.discard_crib_cut(input.role, *cut, &available, suit_rates)?);
+        }
         let suit_counts = rank_suit_counts_excluding(&available, *cut);
         let rank_totals = rank_totals_from_suit_counts(&suit_counts);
         let cached = &mut scored_by_cut_rank[cut.rank as usize];
@@ -2136,7 +2140,8 @@ fn model20_discard_context_with_scores<'a>(
     }
     Ok(Some(Model20DiscardContext {
         opponent_hands,
-        suit_rates: policy.suited_discard_rates(opponent_role)?,
+        suit_rates,
+        depleted_cribs,
     }))
 }
 
@@ -2195,21 +2200,25 @@ fn recommend_discard_model1323_with_assets(
         };
         let show = model20.map(|context| Model20ShowOutcomes {
             opponent_hands: &context.opponent_hands,
-            cribs: deck
-                .iter()
-                .map(|cut| {
-                    let mut seen = input.ai_hand.clone();
-                    seen.push(*cut);
-                    crib_score_outcomes_for_cut(
-                        &discard,
-                        *cut,
-                        input.role,
-                        &seen,
-                        crib_rank,
-                        Some(context.suit_rates),
-                    )
-                })
-                .collect(),
+            cribs: if let Some(cuts) = &context.depleted_cribs {
+                cuts.iter().map(|cut| cut.outcomes(&discard)).collect()
+            } else {
+                deck
+                    .iter()
+                    .map(|cut| {
+                        let mut seen = input.ai_hand.clone();
+                        seen.push(*cut);
+                        crib_score_outcomes_for_cut(
+                            &discard,
+                            *cut,
+                            input.role,
+                            &seen,
+                            crib_rank,
+                            Some(context.suit_rates),
+                        )
+                    })
+                    .collect()
+            },
         });
         let (hand, crib) = if let Some(show) = &show {
             let hand = deck
@@ -6869,9 +6878,10 @@ impl RuntimeTables {
     }
 
     fn corrections284(&self) -> Result<&Model1323CorrectionTable, String> {
+        let Some(path) = crate::model284_corrections::configured_manifest() else {
+            return self.corrections1323();
+        };
         self.corrections284.get_or_init(|| {
-            let path = crate::model284_corrections::configured_manifest()
-                .ok_or("28.4 corrections require an explicit activation manifest")?;
             crate::model284_corrections::load(&path)
         }).as_ref().map_err(Clone::clone)
     }
@@ -6883,7 +6893,7 @@ impl RuntimeTables {
             }).as_ref().map_err(Clone::clone)?;
             return assets.get(index).ok_or_else(|| "invalid 28.4 belief segment".into());
         }
-        if matches!(input.model.as_str(), MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+        if matches!(input.model.as_str(), MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
             load_cached(&self.policy_assets205, "policy_assets205", || {
                 Model1323PolicyAssets::load_model205(&self.asset_path(""))
             })
@@ -6913,7 +6923,7 @@ impl RuntimeTables {
     }
 
     fn board_for_model1323(&self, input: &DecisionInput) -> Result<&Arc<BoardWinMatrix>, String> {
-        if matches!(input.model.as_str(), MODEL_20_2 | MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+        if matches!(input.model.as_str(), MODEL_20_2 | MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
             self.pegging_policy_assets(input)?
                 .wp_board
                 .as_ref()
@@ -7009,7 +7019,7 @@ impl RuntimeTables {
     }
 
     fn crib_for_model(&self, input: &DecisionInput) -> Result<&CribRankDiscardTables, String> {
-        if matches!(input.model.as_str(), MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+        if matches!(input.model.as_str(), MODEL_20_3 | MODEL_20_4 | MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
             load_cached(&self.crib_rank203, "crib_rank203", || {
                 CribRankDiscardTables::load_model203(
                     self.asset_path(crate::model203_crib::ASSET_NAME),
@@ -7307,20 +7317,20 @@ mod tests {
     }
 
     #[test]
-    fn model284_discard_and_selected_review_use_the_separate_correction_table() {
+    fn model284_default_discard_and_selected_review_use_the_pinned_corrections() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
         let tables = super::RuntimeTables::new(root.to_str().unwrap());
         let input = super::parse_decision_input("model=28.4;kind=discard;role=dealer;aiHand=0,4,8,12,16,20;aiScore=119;humanScore=118").unwrap();
         let six = crate::cards::rank_counts(&input.ai_hand);
         let discard = crate::cards::rank_counts(&input.ai_hand[..2]);
         let table = super::Model1323CorrectionTable::fixture(&[(six, discard, crate::board::Role::Dealer, vec![(2, 0, 1)])]);
-        assert!(tables.corrections284.set(Ok(table)).is_ok());
+        assert!(tables.corrections1323.set(Ok(table)).is_ok());
         let chosen = super::recommend_discard_model284(&input, &tables, None).unwrap();
         let selected = super::recommend_discard_model284(&input, &tables, Some(&[0, 4])).unwrap();
         let super::Decision::Discard { card_ids, .. } = &chosen else { panic!("discard expected") };
         assert_eq!(card_ids, &[0, 4]);
         assert_eq!(format!("{chosen:?}"), format!("{selected:?}"));
-        assert!(tables.corrections1323.get().is_none());
+        assert!(tables.corrections284.get().is_none());
     }
     use super::*;
     use crate::model132::Model132PeggingPolicy;
@@ -8308,6 +8318,7 @@ mod tests {
                         let show = match mode {
                             0 => None,
                             1 => Some(Model20DiscardContext {
+                                depleted_cribs: None,
                                 opponent_hands: vec![
                                     score_phase_distribution_for_phase(
                                         if input.role == Role::Dealer {

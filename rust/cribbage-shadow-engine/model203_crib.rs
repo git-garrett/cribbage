@@ -15,6 +15,36 @@ pub struct Model203CribTable {
     pairs: [[u8; 2]; PAIRS],
 }
 
+struct CribPairGroup {
+    rank_pair: usize,
+    nobs: usize,
+    both_in_cut_suit: bool,
+    probability: f64,
+}
+
+/// All 15 candidate discards share these opponent probabilities for this cut.
+pub(crate) struct DiscardCribCut<'a> {
+    table: &'a Model203CribTable,
+    cut: Card,
+    groups: Vec<CribPairGroup>,
+}
+
+impl DiscardCribCut<'_> {
+    pub(crate) fn outcomes(&self, discard: &[Card]) -> Vec<(i32, f64)> {
+        let own = pair_index(discard[0].rank, discard[1].rank);
+        let own_nobs = usize::from(discard.iter().any(|c| c.rank == 10 && c.suit == self.cut.suit));
+        let can_flush = discard.iter().all(|c| c.suit == self.cut.suit);
+        let mut scores = [0.0; 30];
+        for group in &self.groups {
+            let rank_score = self.table.rank_score(own, self.cut.rank, group.rank_pair);
+            let flush = if can_flush && group.both_in_cut_suit { 5 } else { 0 };
+            scores[usize::from(rank_score) + own_nobs + group.nobs + flush] += group.probability;
+        }
+        scores.into_iter().enumerate()
+            .filter_map(|(score, p)| (p > 0.0).then_some((score as i32, p))).collect()
+    }
+}
+
 pub(crate) fn pair_index(a: u8, b: u8) -> usize {
     let (first, second) = (usize::from(a.min(b)), usize::from(a.max(b)));
     (12 - first) * (13 - first) / 2 + 12 - second
@@ -125,6 +155,51 @@ impl Model203CribTable {
         Some((points / total * 100_000.0).round() / 100_000.0)
     }
 
+    /// Available cards exclude our six cards and this hypothetical cut.
+    pub(crate) fn discard_crib_cut(
+        &self, role: Role, cut: Card, available: &[Card], rates: &SuitedDiscardRates,
+    ) -> Result<DiscardCribCut<'_>, String> {
+        let prior = &self.probabilities[if role == Role::Dealer { 1 } else { 0 }];
+        let mut mass = [[[0.0; 2]; 2]; PAIRS];
+        let mut total = 0.0;
+        for (i, a) in available.iter().enumerate() {
+            for b in &available[i + 1..] {
+                let pair = pair_index(a.rank, b.rank);
+                // Allocate each group's prior across its full-deck physical
+                // realizations. Removing a card then removes exactly its mass.
+                let fraction = if a.rank == b.rank {
+                    1.0 / 6.0
+                } else if a.suit == b.suit {
+                    rates.rate_at(pair) / 4.0
+                } else {
+                    (1.0 - rates.rate_at(pair)) / 12.0
+                };
+                let weight = prior[pair] * fraction;
+                let nobs = usize::from((a.rank == 10 && a.suit == cut.suit)
+                    || (b.rank == 10 && b.suit == cut.suit));
+                let flush = usize::from(a.suit == cut.suit && b.suit == cut.suit);
+                mass[pair][nobs][flush] += weight;
+                total += weight;
+            }
+        }
+        if !total.is_finite() || total <= 0.0 {
+            return Err("discard-time crib has no finite positive probability mass".into());
+        }
+        let mut groups = Vec::with_capacity(PAIRS * 2);
+        for (rank_pair, by_nobs) in mass.into_iter().enumerate() {
+            for (nobs, by_flush) in by_nobs.into_iter().enumerate() {
+                for (flush, weight) in by_flush.into_iter().enumerate() {
+                    if weight > 0.0 {
+                        groups.push(CribPairGroup {
+                            rank_pair, nobs, both_in_cut_suit: flush == 1, probability: weight / total,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(DiscardCribCut { table: self, cut, groups })
+    }
+
     pub(crate) fn outcomes(
         &self,
         discard: &[Card],
@@ -232,6 +307,62 @@ impl Model203CribTable {
 mod tests {
     use super::*;
     use crate::cards::{score_hand_rank_only, Card};
+
+    #[test]
+    fn model284_depleted_crib_matches_full_deck_conditioning() {
+        use crate::cards::{cards_from_ids, full_deck, score_hand};
+        use crate::model20_discards::SuitEvidence;
+
+        let table = Model203CribTable::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(ASSET_NAME)).unwrap();
+        let rates = SuitedDiscardRates {
+            overall_rate: 0.4, distinct_rate: 0.4,
+            pairs: std::array::from_fn(|i| SuitEvidence {
+                observations: 100, same_suit: i as u64, rate: i as f64 / 100.0,
+            }),
+        };
+        let deck = full_deck();
+        let mut classes = vec![Vec::new(); 2 * PAIRS];
+        for (i, a) in deck.iter().enumerate() {
+            for b in &deck[i + 1..] {
+                classes[2 * pair_index(a.rank, b.rank) + usize::from(a.suit == b.suit)].push([*a, *b]);
+            }
+        }
+        // A pair of fives, three queens, and a jack. Changing the cut can
+        // eliminate a rank, remove the last suited realization, or allow nobs.
+        let hand = cards_from_ids(&[4, 17, 11, 24, 37, 10]).unwrap();
+        for cut in cards_from_ids(&[50, 5, 31]).unwrap() {
+            let available: Vec<_> = deck.iter().copied().filter(|c| *c != cut && !hand.contains(c)).collect();
+            for (role, opponent) in [(Role::Dealer, 1), (Role::Pone, 0)] {
+                let forecast = table.discard_crib_cut(role, cut, &available, &rates).unwrap();
+                assert!(table.discard_crib_cut(role, cut, &[], &rates).is_err());
+                for (i, a) in hand.iter().enumerate() {
+                    for b in &hand[i + 1..] {
+                        let mut expected = [0.0; 30];
+                        for pairs in classes.iter().filter(|group| !group.is_empty()) {
+                            let [x, y] = pairs[0];
+                            let index = pair_index(x.rank, y.rank);
+                            let class_share = if x.rank == y.rank { 1.0 }
+                                else if x.suit == y.suit { rates.rate_at(index) }
+                                else { 1.0 - rates.rate_at(index) };
+                            let weight = table.probabilities[opponent][index] * class_share / pairs.len() as f64;
+                            for [x, y] in pairs {
+                                if !available.contains(x) || !available.contains(y) { continue; }
+                                let points = score_hand(&[*a, *b, *x, *y], cut, true);
+                                expected[points as usize] += weight;
+                            }
+                        }
+                        let total: f64 = expected.iter().sum();
+                        let mut actual = [0.0; 30];
+                        for (score, p) in forecast.outcomes(&[*a, *b]) { actual[score as usize] = p; }
+                        assert!((actual.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+                        for (p, mass) in actual.iter().zip(expected) {
+                            assert!((p - mass / total).abs() < 1e-12);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn model207_weighted_crib_matches_independent_physical_scoring() {
