@@ -182,6 +182,10 @@ impl PreparedDecision<'_> {
         score_blocks::forecast_with_opening(self.assets,self.observation,&self.hands,actions,true)
     }
 
+    pub(crate) fn forecast_score_blocks_exact_tables(&self, actions:&[RankPegAction])->Result<Vec<ScoreBlockForecast>,String>{
+        score_blocks::forecast_with_exact_tables(self.assets,self.observation,&self.hands,actions)
+    }
+
     pub(crate) fn forecast_score_blocks_conditioned(&self, actions: &[RankPegAction]) -> Result<Vec<ScoreBlockForecast>, String> {
         score_blocks::forecast_conditioned(self.assets, self.observation, &self.hands, actions)
     }
@@ -262,7 +266,6 @@ impl PolicyAssets {
     /// Candidate-position validation only; never selected by production dispatch.
     #[cfg(test)]
     pub(crate) fn with_model284_test_beliefs(directory: &Path, candidate: &Path) -> Result<Self, String> {
-        let mut assets = Self::load_model205(directory)?;
         let hold_path = candidate.join("late-hold.bin");
         let manifest: serde_json::Value = serde_json::from_slice(
             &fs::read(candidate.join("manifest.json")).map_err(|e| e.to_string())?

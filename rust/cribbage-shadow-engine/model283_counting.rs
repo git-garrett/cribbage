@@ -6,6 +6,23 @@ use crate::model20_discards::SuitedDiscardRates;
 type Ranks = [u8; 13];
 type Joint = Vec<(u8, u8, f64)>; // opposing show, crib, probability
 
+#[derive(Debug, PartialEq)]
+enum Execution {
+    Reference,
+    ExactTables,
+    OpeningAssets,
+}
+
+fn execution(input: &DecisionInput) -> Execution {
+    if input.model284_segment.is_some() {
+        Execution::ExactTables
+    } else if input.model == MODEL_28_3_FAST {
+        Execution::OpeningAssets
+    } else {
+        Execution::Reference
+    }
+}
+
 pub(super) struct Values {
     forecasts: Vec<crate::model1323::PegCandidateForecast>,
     probabilities: Vec<f64>,
@@ -47,7 +64,11 @@ pub(super) fn forecast(
     let observation = model1323_observation(input);
     let assets = tables.pegging_policy_assets(input)?;
     let prepared = assets.prepare_decision(&observation)?;
-    let forecasts = if input.model==MODEL_28_3_FAST {prepared.forecast_score_blocks_fast(actions)?}else{prepared.forecast_score_blocks_conditioned(actions)?};
+    let forecasts = match execution(input) {
+        Execution::Reference => prepared.forecast_score_blocks_conditioned(actions)?,
+        Execution::ExactTables => prepared.forecast_score_blocks_exact_tables(actions)?,
+        Execution::OpeningAssets => prepared.forecast_score_blocks_fast(actions)?,
+    };
     value(input, tables, &observation, forecasts)
 }
 
@@ -332,6 +353,70 @@ fn crib_suits(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn segmented_beliefs_use_exact_tables_without_opening_assets() {
+        let mut input = fixture("role=pone;aiHand=4,9;ownDiscards=1,6;turnCard=11");
+        input.model284_segment = Some(0);
+        assert_eq!(execution(&input), Execution::ExactTables);
+        input.model = MODEL_28_3_FAST.into();
+        assert_eq!(execution(&input), Execution::ExactTables);
+    }
+
+    #[test]
+    fn production_and_reference_execution_stay_unchanged() {
+        let mut input = fixture("role=pone;aiHand=4,9;ownDiscards=1,6;turnCard=11");
+        assert_eq!(execution(&input), Execution::Reference);
+        input.model = MODEL_28_3_FAST.into();
+        assert_eq!(execution(&input), Execution::OpeningAssets);
+    }
+
+    #[test]
+    #[ignore = "requires checksum-pinned segmented belief assets"]
+    fn segmented_exact_tables_preserve_forecasts_and_root_values() {
+        let tables = RuntimeTables::new(&root());
+        let mut checked = Vec::new();
+        for (segment, scores) in [[109,111],[110,111],[109,112],[110,112]].into_iter().enumerate() {
+            for role in ["dealer", "pone"] {
+                let (own, other) = if role == "dealer" { (scores[0],scores[1]) } else { (scores[1],scores[0]) };
+                let history = if role == "dealer" {
+                    "aiHand=0,4;aiTable=3,9;humanTable=2,5,13;humanHandCount=1;plays=2,3,5,9,13;count=24;last=human;pegHistory=o2,s3,o5,s9,o0"
+                } else {
+                    "aiHand=4,9;aiTable=0,3;humanTable=2,5;humanHandCount=2;plays=0,2,3,5;count=14;last=human;pegHistory=s0,o2,s3,o5"
+                };
+                let input = parse_decision_input(&format!(
+                    "model=28.4;kind=peg;role={role};ownDiscards=1,6;turnCard=11;dealerStartScore={};poneStartScore={};aiScore={};humanScore={};{history}",
+                    scores[0],scores[1],own+1,other+1,
+                )).unwrap();
+                let input = with_execution_model(&input).unwrap().unwrap();
+                assert_eq!(input.model284_segment, Some(segment));
+                assert_eq!(execution(&input), Execution::ExactTables);
+                let observation = model1323_observation(&input);
+                let assets = tables.pegging_policy_assets(&input).unwrap();
+                let prepared = assets.prepare_decision(&observation).unwrap();
+                let actions = observation.legal_actions();
+                let reference = prepared.forecast_score_blocks_conditioned(&actions).unwrap();
+                let optimized = prepared.forecast_score_blocks_exact_tables(&actions).unwrap();
+                assert_eq!(reference.len(), optimized.len());
+                for (a,b) in reference.iter().zip(&optimized) {
+                    assert_eq!(a.forecast.action,b.forecast.action);
+                    assert_eq!(a.forecast.outcomes,b.forecast.outcomes);
+                    assert_eq!(a.forecast.posterior_worlds,b.forecast.posterior_worlds);
+                    assert_eq!(a.forecast.evaluated_worlds,b.forecast.evaluated_worlds);
+                    assert_eq!(a.conditioned,b.conditioned);
+                }
+                let expected = value(&input,&tables,&observation,reference).unwrap();
+                let actual = forecast(&input,&tables,&actions).unwrap();
+                assert_eq!(expected.probabilities,actual.probabilities);
+                assert_eq!(format!("{:?}",expected.select(&input,&input.ai_hand).unwrap()),
+                           format!("{:?}",actual.select(&input,&input.ai_hand).unwrap()));
+                checked.push(serde_json::json!({"role":role,"segment":segment,"exact":true}));
+            }
+        }
+        if let Ok(path) = std::env::var("CRIBBAGE_284_SPEED_PARITY_REPORT") {
+            std::fs::write(path,serde_json::to_vec_pretty(&serde_json::json!({"complete":true,"cases":checked})).unwrap()).unwrap();
+        }
+    }
     fn root() -> String {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")

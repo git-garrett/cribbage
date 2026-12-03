@@ -1220,8 +1220,17 @@ pub(super) fn forecast_conditioned(
     forecast_with_opening(assets,o,hands,requested,false)
 }
 pub(super) fn forecast_with_opening(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],use_opening:bool)->Result<Vec<ScoreBlockForecast>,String>{
+    forecast_with_execution(assets, o, hands, requested, use_opening, use_opening)
+}
+
+/// Exact scoring/legality acceleration is independent of learned opening books.
+pub(super) fn forecast_with_exact_tables(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction])->Result<Vec<ScoreBlockForecast>,String>{
+    forecast_with_execution(assets, o, hands, requested, false, true)
+}
+
+fn forecast_with_execution(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],use_opening:bool,use_exact_tables:bool)->Result<Vec<ScoreBlockForecast>,String>{
     let (mut p, domains) = prepare(assets, o)?;
-    if use_opening {p.fast_flags=36;}
+    if use_exact_tables {p.fast_flags=36;}
     let actor = p.actor as usize;
     let own: Ranks = std::array::from_fn(|r| o.own_remaining[r] + o.own_played[r]);
     let own_domain = &domains[actor];
@@ -1334,6 +1343,7 @@ pub(super) fn forecast_with_opening(assets:&PolicyAssets,o:&Model132Observation,
     }
     if let Ok(path) = std::env::var("CRIBBAGE_283_STATS") {
         let _ = std::fs::write(path, serde_json::to_vec(&serde_json::json!({
+            "exactTableFlags":p.fast_flags,"openingAssetsAllowed":use_opening,
             "openingLoadedRows":solver.stats.opening_loaded_rows,"openingFallbacks":solver.stats.opening_fallbacks,"openingLookups":solver.stats.opening_lookups,"openingSuccesses":solver.stats.opening_successes,
             "priorHits":solver.stats.prior_hits,"forcedSelections":solver.stats.forced_selections,
             "priorRows":solver.prior_rows.len(),"privateGroups":solver.stats.private_groups,"privateChoices":solver.stats.private_choices,
