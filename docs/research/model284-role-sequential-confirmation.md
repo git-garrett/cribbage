@@ -67,7 +67,7 @@ prefixes and stopping decisions and require the sequential-interval caveat.
 The one-shot job is `ace284-roles-vs-ace-10k-20261127-v1`, rooted at
 `/Users/garrett/Library/Application Support/StrongCribbage/runtimes/ace284-roles-vs-ace-10k-20261127-v1`.
 It has 105 ordered stages and an explicit persistent supervisor root;
-`KeepAlive` is false. Preflight passed and the first paired batch started.
+`KeepAlive` is false. All 105 stages completed, including verification and archiving.
 
 - New numeric seed range: **1865618938–1865623937**, zero overlap with
   50,640 retained numeric seeds, including the pilot and its smoke seed.
@@ -85,3 +85,24 @@ It has 105 ordered stages and an explicit persistent supervisor root;
 
 No new confirmation outcome has been used to modify the experiment. The pilot
 result and its ordinary fixed-sample interval remain separate.
+
+## Completed result
+
+The programmatic controller reached the 10,000-game cap without crossing either
+95% sequential boundary. Candidate 28.4 won 4,990 games versus 5,010 for Ace:
+49.90%, with anytime-valid 95% paired confidence sequence 48.96%–50.84%.
+The mean point margin was −0.2712 per game. Neither a strength gain nor a
+regression was established. Both orientations have complete 0–4,999 index
+coverage; final reporting and read-only archive verification passed.
+
+The run completed on November 29, 2026 at 11:12 p.m. Pacific. The user requested
+no model inference for repeated checks; the recurring AI heartbeat was deleted,
+while this controller's confidence checks, stopping, reports and archive checks
+continued entirely in code.
+
+The later execution correction separates exact scoring/legality acceleration
+from opening-book permission. It preserves the frozen belief/strategy inputs;
+the completed run and its binaries remain unchanged. Its original timing gap
+is not a clean estimate of the probability refresh's cost. See
+[the speed-fix record](model284-execution-speed-fix.md) and the
+[verified result summary](model284-role-sequential-result-summary.json).

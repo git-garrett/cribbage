@@ -39,3 +39,36 @@ bounded parity/performance check, not another playing-strength experiment.
 The one-shot build/validation job and artifacts use persistent internal storage;
 archive verification is a separate final stage. No recurring AI monitor or
 confidence-check heartbeat is involved.
+
+## Completed validation
+
+The one-shot job completed all seven stages, including separate archive
+verification, on December 2, 2026. The Rust suite passed 539 tests across 26
+targets. The PGO build passed baseline/instrumented/optimized output parity on
+its 32 fixed fixtures. Native forecast parity passed all eight role/regime
+cases; the old and corrected workers also returned exactly equal actions, EVs
+and win probabilities on all eight matched opening cases.
+
+Three warm repetitions per worker and position, with balanced execution order,
+produced these mean model-call times:
+
+| Opening | Before | Corrected | Time reduction |
+| --- | ---: | ---: | ---: |
+| Pone opening lead | 14.382 s | 13.143 s | 8.62% |
+| Dealer first response | 1.055 s | 0.941 s | 10.83% |
+
+The corrected worker was also faster than the contemporaneous Ace control on
+both positions (13.143 vs 14.650 seconds; 0.941 vs 0.983 seconds). This small
+panel supports removal of the reproduced execution overhead; it does not
+measure full-game throughput or establish a playing-strength difference.
+Runtime diagnostics confirmed exact-table flags 36 and opening-book permission
+false for every corrected opening call.
+
+Validated source is `57c9f4c57e9ca81b1e3f0619571c0ccdce64bb96`. The
+[worker measurements and identities](model284-execution-speed-result.json)
+and [native parity record](model284-execution-native-parity.json) are retained
+with this report. The unchanged belief manifest SHA-256 is
+`0de3b019dfc9fb08fa0d028006d94c382df0d10ba49b7eed252a49cee00ed408`.
+Complete receipts, scripts, frozen inputs, assets and old/new binaries are in
+`benchmarks/model284/speed-fix-20261202-v1`; the persistent job's
+`durable-verified.json` confirms the independent archive check.

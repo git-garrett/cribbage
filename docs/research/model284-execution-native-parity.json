@@ -1,0 +1,45 @@
+{
+  "cases": [
+    {
+      "exact": true,
+      "role": "dealer",
+      "segment": 0
+    },
+    {
+      "exact": true,
+      "role": "pone",
+      "segment": 0
+    },
+    {
+      "exact": true,
+      "role": "dealer",
+      "segment": 1
+    },
+    {
+      "exact": true,
+      "role": "pone",
+      "segment": 1
+    },
+    {
+      "exact": true,
+      "role": "dealer",
+      "segment": 2
+    },
+    {
+      "exact": true,
+      "role": "pone",
+      "segment": 2
+    },
+    {
+      "exact": true,
+      "role": "dealer",
+      "segment": 3
+    },
+    {
+      "exact": true,
+      "role": "pone",
+      "segment": 3
+    }
+  ],
+  "complete": true
+}
