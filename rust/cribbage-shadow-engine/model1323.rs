@@ -182,8 +182,8 @@ impl PreparedDecision<'_> {
         score_blocks::forecast_with_opening(self.assets,self.observation,&self.hands,actions,true)
     }
 
-    pub(crate) fn forecast_score_blocks_exact_tables(&self, actions:&[RankPegAction])->Result<Vec<ScoreBlockForecast>,String>{
-        score_blocks::forecast_with_exact_tables(self.assets,self.observation,&self.hands,actions)
+    pub(crate) fn forecast_score_blocks_exact_tables(&self, actions:&[RankPegAction], own_show: u8)->Result<Vec<ScoreBlockForecast>,String>{
+        score_blocks::forecast_with_exact_tables(self.assets,self.observation,&self.hands,actions,own_show)
     }
 
     pub(crate) fn forecast_score_blocks_conditioned(&self, actions: &[RankPegAction]) -> Result<Vec<ScoreBlockForecast>, String> {

@@ -339,6 +339,8 @@ struct Stats {
     forced_selections: u64,
 }
 struct Solver<'a> {
+    // Private suit points affect only this player's own future choices.
+    own_show: Option<u8>,
     live: Option<LiveKnowledge>,
     opening_snapshot: [u8;32],
     opening_book: Option<opening::Book>,
@@ -400,6 +402,7 @@ impl<'a> Solver<'a> {
         };
         Ok(Self {
             live: None,
+            own_show: None,
             opening_snapshot: assets.discard_asset_sha256,
             opening_book: None,
             #[cfg(test)]
@@ -770,7 +773,22 @@ impl<'a> Solver<'a> {
         }
         if p.left[0] == 0 || p.left[1] == 0 || p.left.iter().all(|n| *n <= 1) {
             let table = self.suffix(p, a, b)?;
-            return Ok(self.terminal_live(table, index, a, b));
+            let mut solved = self.terminal_live(table, index, a, b);
+            if let (Some(i), Some(show)) = (index, self.own_show) {
+                let actor = self.live.unwrap().actor;
+                if p.left[actor] > 1 && p.left[1 - actor] == 0 {
+                    let template = State::from_parts(p, [[0; 13]; 2]);
+                    for (j, cell) in solved.live.iter_mut().enumerate() {
+                        if *cell == BAD { continue; }
+                        let (pone, dealer) = if actor == 0 { (&a[i], &b[j]) } else { (&a[j], &b[i]) };
+                        let state = template.with_hands([pone.packed_left, dealer.packed_left]);
+                        let mut shows = [pone.show, dealer.show];
+                        shows[actor] = show;
+                        *cell = encode(self.physical_endpoint(state, shows));
+                    }
+                }
+            }
+            return Ok(solved);
         }
         let actor = p.actor as usize;
         let own = if actor == 0 { a } else { b };
@@ -991,10 +1009,11 @@ impl<'a> Solver<'a> {
                         child.live[j], BAD,
                         "positive private weight has no endpoint"
                     );
+                    let our_show = self.own_show.unwrap_or(own[i].show);
                     let shows = if actor == 0 {
-                        [own[i].show, other[j].show]
+                        [our_show, other[j].show]
                     } else {
-                        [other[j].show, own[i].show]
+                        [other[j].show, our_show]
                     };
                     value += weight * self.value(self.valuation_key(decode(child.live[j]), shows));
                 }
@@ -1220,15 +1239,15 @@ pub(super) fn forecast_conditioned(
     forecast_with_opening(assets,o,hands,requested,false)
 }
 pub(super) fn forecast_with_opening(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],use_opening:bool)->Result<Vec<ScoreBlockForecast>,String>{
-    forecast_with_execution(assets, o, hands, requested, use_opening, use_opening)
+    forecast_with_execution(assets, o, hands, requested, use_opening, use_opening, None)
 }
 
 /// Exact scoring/legality acceleration is independent of learned opening books.
-pub(super) fn forecast_with_exact_tables(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction])->Result<Vec<ScoreBlockForecast>,String>{
-    forecast_with_execution(assets, o, hands, requested, false, true)
+pub(super) fn forecast_with_exact_tables(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],own_show:u8)->Result<Vec<ScoreBlockForecast>,String>{
+    forecast_with_execution(assets, o, hands, requested, false, true, Some(own_show))
 }
 
-fn forecast_with_execution(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],use_opening:bool,use_exact_tables:bool)->Result<Vec<ScoreBlockForecast>,String>{
+fn forecast_with_execution(assets:&PolicyAssets,o:&Model132Observation,hands:&[(Ranks,f64)],requested:&[RankPegAction],use_opening:bool,use_exact_tables:bool,own_show:Option<u8>)->Result<Vec<ScoreBlockForecast>,String>{
     let (mut p, domains) = prepare(assets, o)?;
     if use_exact_tables {p.fast_flags=36;}
     let actor = p.actor as usize;
@@ -1257,6 +1276,7 @@ fn forecast_with_execution(assets:&PolicyAssets,o:&Model132Observation,hands:&[(
     }
     let count = weights.iter().filter(|w| **w > 0.0).count();
     let mut solver = Solver::new(assets, o.turn_rank)?;
+    solver.own_show = own_show.filter(|&show| show != own_domain[own_index].show);
     if let Some(observer) = &solver.observer { observer.begin(requested.len()); }
     solver.check_cancelled()?;
     solver.live = Some(LiveKnowledge {
