@@ -1,3 +1,5 @@
+#[path = "model284_score_order.rs"]
+mod score_order;
 #[path = "model283_counting.rs"]
 mod score_block_counting;
 #[cfg(test)]
@@ -2164,6 +2166,7 @@ fn recommend_discard_model1323_with_assets(
         .into_iter()
         .filter(|card| !input.ai_hand.contains(card))
         .collect();
+    let score_order = score_order::ScoreOrder::for_discard(input, &deck)?;
     // Modern suited forecasts already include exact crib flush scoring.
     let flush_bonuses = if model20.is_none() {
         crib_flush_bonuses_by_suit(&input.ai_hand)
@@ -2248,21 +2251,25 @@ fn recommend_discard_model1323_with_assets(
                 crib_rank,
             )
         };
+        let mut win_probability = model13_discard_candidate_win_probability(
+            &input.ai_hand,
+            &keep,
+            &discard,
+            &deck,
+            input.role,
+            &pegging,
+            input.ai_score,
+            input.human_score,
+            crib_rank,
+            board,
+            true,
+            show.as_ref(),
+        )?;
+        if let Some(order) = &score_order {
+            win_probability = (win_probability + order.adjustment(&pegging)).clamp(0.0, 1.0);
+        }
         let evaluation = CandidateEvaluation {
-            win_probability: model13_discard_candidate_win_probability(
-                &input.ai_hand,
-                &keep,
-                &discard,
-                &deck,
-                input.role,
-                &pegging,
-                input.ai_score,
-                input.human_score,
-                crib_rank,
-                board,
-                true,
-                show.as_ref(),
-            )?,
+            win_probability,
             total_ev: hand
                 + if input.role == Role::Dealer {
                     crib

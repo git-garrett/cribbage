@@ -127,3 +127,11 @@ These changes do not complete the broader behavioral-likelihood mathematics,
 ordered/personalized conditioning, opponent-private-discard expansion,
 counting-aware future valuation, board-WP refresh or coherent ongoing-learning
 items from the original improvement list.
+
+### First-to-121 scoring order at discard time
+
+28.4 now uses the observed order of pegging awards when both forecast totals would reach 121. The lookup uses dealer and pone pegging totals and their respective distances to 121 after heels (1–10 points each). Jack and non-jack cuts are weighted by their frequency among the 46 unseen cards. The discard's existing pegging distribution supplies the probabilities for the totals. A detailed cell is smoothed with a prior weight of 20 toward hands with the same gaps and different totals. Missing cells use the gap-only pool. Uncovered double crossings retain the existing 50% estimate.
+
+The embedded asset contains 11,277 rows from 34,473 complete pegging hands. Rebuild it with `python3 scripts/build_model284_score_order.py <ace284-crib-ranks-vs-ace-10k-v1/output/benchmark/28.4-left/games.db> <output.bin>`. The builder and runtime both verify its pinned SHA-256.
+
+On independent game seeds the lookup changed 264 of 1,852 eligible discards. Matched replays against 28.3.fast gained 24 wins and lost 10, for a net +14. Dealer broke even and pone gained 14. The combined win-rate change across eligible decisions was +0.76 percentage points (paired 95% interval +0.16 to +1.38). The test isolated one discard per replay. Median eligible discard latency was 23.88 ms before and 23.67 ms after.
