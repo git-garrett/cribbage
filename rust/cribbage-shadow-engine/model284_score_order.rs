@@ -25,6 +25,11 @@ impl Table {
         if format!("{:x}", Sha256::digest(ASSET)) != SHA256 {
             return Err("28.4 pegging score-order asset checksum mismatch".into());
         }
+        if format!("{:x}", Sha256::digest(RANK_ASSET))
+            != "166e7569e208ee8ef204194121370211dd01536a627f1ac92995ee75f21127a6"
+        {
+            return Err("Dealer keep asset checksum mismatch".into());
+        }
         // The pinned file contains sorted, unique 12-byte records:
         // dealer/pone totals, dealer/pone gaps, supporting hands, dealer-first hands.
         let mut counts = vec![(0u32, 0u32); DEALER_TOTALS * PONE_TOTALS * GAP_PAIRS];
@@ -110,7 +115,21 @@ impl ScoreOrder {
         }))
     }
 
-    pub(super) fn adjustment(&self, pegging: &Model13PeggingOption) -> f64 {
+    pub(super) fn adjustment(
+        &self,
+        pegging: &Model13PeggingOption,
+        keep: &[Card],
+        dealt: &[Card],
+    ) -> f64 {
+        let shift = if self.dealer {
+            suit_aware_shift(keep, dealt)
+        } else {
+            0.0
+        };
+        self.adjustment_with_shift(pegging, shift)
+    }
+
+    fn adjustment_with_shift(&self, pegging: &Model13PeggingOption, shift: f64) -> f64 {
         // Counting points cannot affect a race already won during pegging.
         let mut delta = 0.0;
         for ((own, opponent), weight) in &pegging.hist.entries {
@@ -130,7 +149,9 @@ impl ScoreOrder {
                     continue;
                 }
                 let key = gap_index(gap as usize, self.pone_gap as usize);
-                delta += weight * cut_weight * (self.table.dealer_first(dt, pt, key) - 0.5);
+                let q = self.table.dealer_first(dt, pt, key);
+                let conditional = (1.0 + shift) * q / (1.0 + shift * q);
+                delta += weight * cut_weight * (conditional - 0.5);
             }
         }
         if self.dealer {
@@ -139,6 +160,80 @@ impl ScoreOrder {
             -delta / pegging.total_weight
         }
     }
+}
+
+const RANK_ASSET: &[u8; 1820 * 8] = include_bytes!("assets/dealer-ranks.bin");
+const INDEX: [[usize; 13]; 4] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    [0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66, 78],
+    [0, 1, 4, 10, 20, 35, 56, 84, 120, 165, 220, 286, 364],
+    [0, 1, 5, 15, 35, 70, 126, 210, 330, 495, 715, 1001, 1365],
+];
+
+fn keep_index(mut ranks: [u8; 4]) -> usize {
+    ranks.sort_unstable();
+    ranks
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| INDEX[i][r as usize])
+        .sum()
+}
+
+fn dealer_odds_shift(keep: &[Card]) -> f64 {
+    let index = keep_index([keep[0].rank, keep[1].rank, keep[2].rank, keep[3].rank]);
+    f64::from_le_bytes(RANK_ASSET[8 * index..8 * index + 8].try_into().unwrap())
+}
+
+const SUIT_BETA: [f64; 3] = [
+    0.022736522788579946,
+    0.009276880339579402,
+    -0.01970528935923439,
+];
+// Discard-time features, centered over random suits for the same six ranks.
+fn suit_features(keep: &[Card], dealt: &[Card]) -> [f64; 3] {
+    let mut seen = [0u8; 4];
+    let mut dealt_jacks = 0;
+    for c in dealt {
+        seen[c.suit as usize] += 1;
+        dealt_jacks += usize::from(c.rank == 10);
+    }
+    let mut distinct_pairs = 0;
+    let mut suited_pairs = 0;
+    let mut nobs = 0.0;
+    for (i, c) in keep.iter().enumerate() {
+        if c.rank == 10 {
+            nobs += f64::from(13 - seen[c.suit as usize]) - (12.0 - (6 - dealt_jacks) as f64 / 4.0);
+        }
+        for other in &keep[..i] {
+            distinct_pairs += usize::from(c.rank != other.rank);
+            suited_pairs += usize::from(c.suit == other.suit);
+        }
+    }
+    let mut flush = 0.0;
+    if distinct_pairs == 6 {
+        let new_ranks = dealt
+            .iter()
+            .filter(|d| keep.iter().all(|k| k.rank != d.rank))
+            .count();
+        let mean = (4.0 + (9.0 - new_ranks as f64 / 4.0) / 46.0) / 64.0;
+        let known = if suited_pairs == 6 {
+            4.0 + f64::from(13 - seen[keep[0].suit as usize]) / 46.0
+        } else {
+            0.0
+        };
+        flush = (known - mean) / 4.0;
+    }
+    [
+        flush,
+        nobs,
+        (suited_pairs as f64 - distinct_pairs as f64 / 4.0) / 2.0,
+    ]
+}
+
+fn suit_aware_shift(keep: &[Card], dealt: &[Card]) -> f64 {
+    let f = suit_features(keep, dealt);
+    let log_odds = f[0] * SUIT_BETA[0] + f[1] * SUIT_BETA[1] + f[2] * SUIT_BETA[2];
+    (1.0 + dealer_odds_shift(keep)) * log_odds.exp() - 1.0
 }
 
 #[cfg(test)]
@@ -170,9 +265,61 @@ mod tests {
         let pone = race("28.4", "pone", 118, 119, 6).unwrap();
         let parent = (6093.0 - 190.0 + 0.5) / (9364.0 - 685.0 + 1.0);
         let expected = (190.0 + 20.0 * parent) / 705.0 - 0.5;
-        assert!((dealer.adjustment(&forecast(2, 3)) - expected).abs() < 1e-12);
-        assert!((pone.adjustment(&forecast(3, 2)) + expected).abs() < 1e-12);
-        assert_eq!(dealer.adjustment(&forecast(1, 3)), 0.0);
+        assert!((dealer.adjustment_with_shift(&forecast(2, 3), 0.0) - expected).abs() < 1e-12);
+        assert!((pone.adjustment_with_shift(&forecast(3, 2), 0.0) + expected).abs() < 1e-12);
+        assert_eq!(dealer.adjustment_with_shift(&forecast(1, 3), 0.0), 0.0);
+    }
+
+    #[test]
+    fn every_rank_keep_has_one_compatible_record() {
+        let mut index = 0;
+        for d in 0..13 {
+            for c in 0..=d {
+                for b in 0..=c {
+                    for a in 0..=b {
+                        assert_eq!(keep_index([d, a, c, b]), index);
+                        let shift = f64::from_le_bytes(
+                            RANK_ASSET[index * 8..index * 8 + 8].try_into().unwrap(),
+                        );
+                        assert!(shift.is_finite() && shift > -1.0);
+                        index += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(index, 1820);
+    }
+
+    #[test]
+    fn exact_suit_math_matches_deck_enumeration_inputs() {
+        for (ids, expected) in [
+            ([0, 1, 2, 10, 24, 16], [1.0325662364130437, -1.75, 2.25]),
+            ([10, 23, 0, 1, 36, 12], [0.0, -1.5, 0.875]),
+            ([39, 40, 41, 42, 43, 44], [1.0216966711956523, 0.0, 2.25]),
+            ([0, 13, 23, 2, 40, 5], [0.0, 0.25, 0.375]),
+            ([10, 23, 36, 49, 3, 16], [0.0, 0.0, 0.0]),
+        ] {
+            let cards = ids.map(|id| Card::new(id).unwrap());
+            let actual = suit_features(&cards[..4], &cards);
+            for i in 0..3 {
+                assert!((actual[i] - expected[i]).abs() < 1e-12);
+            }
+        }
+    }
+    #[test]
+    fn only_dealer_uses_the_four_kept_ranks() {
+        let keep = [4, 5, 6, 7].map(|id| Card::new(id).unwrap());
+        let dealer = race("28.4", "dealer", 119, 118, 6).unwrap();
+        let base = 0.5 + dealer.adjustment_with_shift(&forecast(2, 3), 0.0);
+        let dealt = [4, 5, 6, 7, 8, 9].map(|id| Card::new(id).unwrap());
+        let shift = suit_aware_shift(&keep, &dealt);
+        let expected = (1.0 + shift) * base / (1.0 + shift * base);
+        assert!((dealer.adjustment(&forecast(2, 3), &keep, &dealt) + 0.5 - expected).abs() < 1e-12);
+        let pone = race("28.4", "pone", 118, 119, 6).unwrap();
+        assert_eq!(
+            pone.adjustment(&forecast(3, 2), &keep, &dealt),
+            pone.adjustment_with_shift(&forecast(3, 2), 0.0)
+        );
     }
 
     #[test]
@@ -182,22 +329,22 @@ mod tests {
         assert_eq!(
             race("28.4", "dealer", 119, 118, 10)
                 .unwrap()
-                .adjustment(&forecast(2, 3)),
+                .adjustment_with_shift(&forecast(2, 3), 0.0),
             0.0
         );
         assert_eq!(
             race("28.4", "dealer", 109, 118, 6)
                 .unwrap()
-                .adjustment(&forecast(11, 3)),
+                .adjustment_with_shift(&forecast(11, 3), 0.0),
             0.0
         );
         assert_eq!(
             race("28.4", "dealer", 109, 118, 10)
                 .unwrap()
-                .adjustment(&forecast(11, 3)),
+                .adjustment_with_shift(&forecast(11, 3), 0.0),
             race("28.4", "dealer", 111, 118, 6)
                 .unwrap()
-                .adjustment(&forecast(11, 3))
+                .adjustment_with_shift(&forecast(11, 3), 0.0)
         );
     }
 }

@@ -135,3 +135,25 @@ items from the original improvement list.
 The embedded asset contains 11,277 rows from 34,473 complete pegging hands. Rebuild it with `python3 scripts/build_model284_score_order.py <ace284-crib-ranks-vs-ace-10k-v1/output/benchmark/28.4-left/games.db> <output.bin>`. The builder and runtime both verify its pinned SHA-256.
 
 On independent game seeds the lookup changed 264 of 1,852 eligible discards. Matched replays against 28.3.fast gained 24 wins and lost 10, for a net +14. Dealer broke even and pone gained 14. The combined win-rate change across eligible decisions was +0.76 percentage points (paired 95% interval +0.16 to +1.38). The test isolated one discard per replay. Median eligible discard latency was 23.88 ms before and 23.67 ms after.
+
+For dealer discards, 28.4 further adjusts the odds of pegging out first using
+the four kept ranks and the suits of the six dealt cards. The embedded
+`dealer-ranks.bin` holds one little-endian 64-bit odds adjustment for each of
+the 1,820 sorted four-rank combinations. The runtime verifies its SHA-256.
+The suit formula accounts for expected flush points, nobs probability and the
+number of same-suit pairs in the keep.
+
+The rank fit used recorded pegging awards from
+`ace284-crib-ranks-vs-ace-10k-v1` for 1,551 combinations. All combinations
+received 256 simulated hands from the Ace-trained Model 32 checkpoint 27,
+with simulation evidence capped at five equivalent observations per keep.
+The asset took 208 seconds to build and occupies 14,560 bytes. The suit
+coefficients add 24 bytes and the formula took 0.48 microseconds across
+all 15 discard options in an isolated timing test.
+
+On the same 10,000 fresh eligible dealer endgames against Ace 28.3.fast,
+exact ranks alone gained 32 wins and lost 30 relative to the previous 28.4.
+With the suit adjustment, the combined change gained 30 wins and lost 29,
+or +0.01 percentage points (conservative 95% interval −0.22 to +0.25).
+The test established no playing-strength gain. In all 941 cases where the
+suit formula changed only the suits kept, the winner stayed the same.

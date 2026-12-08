@@ -2266,7 +2266,7 @@ fn recommend_discard_model1323_with_assets(
             show.as_ref(),
         )?;
         if let Some(order) = &score_order {
-            win_probability = (win_probability + order.adjustment(&pegging)).clamp(0.0, 1.0);
+            win_probability = (win_probability + order.adjustment(&pegging, &keep, &input.ai_hand)).clamp(0.0, 1.0);
         }
         let evaluation = CandidateEvaluation {
             win_probability,
