@@ -334,6 +334,7 @@ pub(crate) fn decision_input(
         role: role_for_side(game, side),
         hand_start_scores: None,
         model284_segment: None,
+        use_model284_board: false,
         ai_score: game.player(side).score,
         human_score: game.player(opponent).score,
         ai_hand: game.player(side).hand.clone(),

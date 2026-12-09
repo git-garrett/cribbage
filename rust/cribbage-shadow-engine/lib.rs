@@ -1,5 +1,6 @@
 pub mod artifacts;
 pub mod board;
+#[path = "board_matrix_ace.rs"]
 pub mod board_matrix;
 pub mod cards;
 pub mod decision;

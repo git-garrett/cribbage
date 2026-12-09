@@ -92,6 +92,7 @@ pub struct DecisionInput {
     pub hand_start_scores: Option<[i32; 2]>,
     /// Internal execution routing, never accepted from serialized decision text.
     pub(crate) model284_segment: Option<usize>,
+    pub(crate) use_model284_board: bool,
     pub ai_score: i32,
     pub human_score: i32,
     pub ai_hand: Vec<Card>,
@@ -254,6 +255,7 @@ struct RuntimeTables {
     policy_assets204: OnceLock<Model1323PolicyAssets>,
     policy_assets205: OnceLock<Model1323PolicyAssets>,
     policy_assets284: OnceLock<Result<Vec<Model1323PolicyAssets>, String>>,
+    unsegmented_assets284: OnceLock<Model1323PolicyAssets>,
     verified_board1323: OnceLock<Arc<BoardWinMatrix>>,
     beliefs91: OnceLock<Model91EmpiricalBeliefs>,
     decline_factors1322: OnceLock<Model1322DeclineFactors>,
@@ -641,6 +643,7 @@ pub fn parse_decision_input(input_text: &str) -> Result<DecisionInput, String> {
             _ => return Err("both hand-start scores are required".into()),
         },
         model284_segment: None,
+        use_model284_board: false,
         ai_score: parse_i32(fields.get("aiScore").copied().unwrap_or("0"))?,
         human_score: parse_i32(fields.get("humanScore").copied().unwrap_or("0"))?,
         ai_hand,
@@ -682,11 +685,10 @@ fn with_execution_model(input: &DecisionInput) -> Result<Option<DecisionInput>, 
         return Ok(None);
     }
     let mut accelerated = input.clone();
-    if input.model == MODEL_28_4 && input.kind == DecisionKind::Peg
-        && crate::model284_beliefs::configured_manifest().is_some() {
+    accelerated.use_model284_board = baseline284;
+    if baseline284 && crate::model284_beliefs::configured_manifest().is_some() {
         accelerated.model284_segment = Some(crate::model284_beliefs::segment(input.hand_start_scores)?);
-        // Old opening books bind to old beliefs. Use the identical executable
-        // strategy with the selected new priors and no opening book.
+        // Segmented beliefs use exact tables without the original opening book.
         accelerated.model = MODEL_28_3.into();
     } else {
         accelerated.model = MODEL_28_3_FAST.into();
@@ -1476,6 +1478,7 @@ pub fn model16_policy_action_from_rank_state(
         },
         hand_start_scores: None,
         model284_segment: None,
+        use_model284_board: false,
         ai_score: state.scores[actor.index()],
         human_score: state.scores[actor.other().index()],
         ai_hand: cards_for_rank_counts_for_scoring(&state.hands[actor.index()]),
@@ -6814,6 +6817,7 @@ impl RuntimeTables {
             policy_assets204: OnceLock::new(),
             policy_assets205: OnceLock::new(),
             policy_assets284: OnceLock::new(),
+            unsegmented_assets284: OnceLock::new(),
             verified_board1323: OnceLock::new(),
             beliefs91: OnceLock::new(),
             decline_factors1322: OnceLock::new(),
@@ -6907,7 +6911,12 @@ impl RuntimeTables {
             }).as_ref().map_err(Clone::clone)?;
             return assets.get(index).ok_or_else(|| "invalid 28.4 belief segment".into());
         }
-        if matches!(input.model.as_str(), MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_28_4 | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
+        if input.model == MODEL_28_4 || input.use_model284_board {
+            return load_cached(&self.unsegmented_assets284, "unsegmented_assets284", || {
+                crate::model284_beliefs::with_candidate_board(Model1323PolicyAssets::load_model205(&self.asset_path(""))?)
+            });
+        }
+        if matches!(input.model.as_str(), MODEL_20_5 | MODEL_20_6 | MODEL_20_7 | MODEL_28_3 | MODEL_28_3_FAST | MODEL_20_5_PEGGING | MODEL_20_5_PEGGING2) {
             load_cached(&self.policy_assets205, "policy_assets205", || {
                 Model1323PolicyAssets::load_model205(&self.asset_path(""))
             })
@@ -7312,6 +7321,7 @@ mod tests {
                 )).unwrap();
                 let routed = with_execution_model(&input).unwrap().unwrap();
                 assert_eq!(routed.model284_segment, Some(index));
+                assert!(Arc::ptr_eq(tables.board_for_model1323(&routed).unwrap(), &BoardWinMatrix::model284().unwrap()));
                 assert_eq!(routed.model, MODEL_28_3);
                 let mut reference = routed.clone();
                 reference.model284_segment = None;
@@ -7691,6 +7701,23 @@ mod tests {
         assert_eq!(card_ids, vec![0, 4]);
         assert_eq!(best_lead, None);
         assert_eq!(win_probability, Some(1.0));
+    }
+
+    #[test]
+    fn model284_discard_and_pegging_share_the_tested_board() {
+        use crate::board_matrix::BoardMatrixSeam::Discard;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let tables = RuntimeTables::new(root.to_str().unwrap());
+        let mut input = parse_decision_input("model=28.4;kind=discard;role=dealer;aiHand=0,4,8,12,16,20").unwrap();
+        let candidate = tables.board_for_model1323(&input).unwrap();
+        assert_eq!(candidate.dealer_win_probability(Discard, 110, 112), 0.3659759586140923);
+        input.kind = DecisionKind::Peg;
+        input.hand_start_scores = Some([110,112]);
+        let routed = with_execution_model(&input).unwrap().unwrap();
+        assert!(Arc::ptr_eq(candidate, tables.board_for_model1323(&routed).unwrap()));
+        assert!(Arc::ptr_eq(candidate, tables.pegging_policy_assets(&routed).unwrap().wp_board.as_ref().unwrap()));
+        input.model = MODEL_28_3_FAST.into();
+        assert_eq!(tables.board_for_model1323(&input).unwrap().dealer_win_probability(Discard, 110, 112), 0.3546790664294365);
     }
 
     #[test]
@@ -8471,6 +8498,7 @@ mod tests {
             role: Role::Pone,
             hand_start_scores: None,
             model284_segment: None,
+            use_model284_board: false,
             ai_score: 120,
             human_score: 116,
             ai_hand: cards_from_ids(&[4, 5]).unwrap(),

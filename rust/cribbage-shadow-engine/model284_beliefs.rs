@@ -3,6 +3,11 @@ use crate::model1323::PolicyAssets;
 use sha2::{Digest, Sha256};
 use std::{fs, path::{Path, PathBuf}};
 
+pub(crate) fn with_candidate_board(mut assets: PolicyAssets) -> Result<PolicyAssets, String> {
+    assets.wp_board = Some(crate::board_matrix::BoardWinMatrix::model284()?);
+    Ok(assets)
+}
+
 pub(crate) fn configured_manifest() -> Option<PathBuf> {
     std::env::var_os("CRIBBAGE_284_BELIEFS_MANIFEST")
         .filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -51,7 +56,7 @@ pub(crate) fn load(directory: &Path) -> Result<Vec<PolicyAssets>, String> {
         };
         let hold = checked("hold")?;
         let discard = fs::read(checked("discards")?).map_err(|e| e.to_string())?;
-        assets.push(PolicyAssets::with_model284_beliefs(directory, &hold, &discard)?);
+        assets.push(with_candidate_board(PolicyAssets::with_model284_beliefs(directory, &hold, &discard)?)?);
     }
     Ok(assets)
 }

@@ -1,0 +1,56 @@
+{
+  "asset": "model284-board-win-matrix.bin",
+  "sha256": "77ecde1e281b037184fe9cf035a0ba1ba9f3100e545f1f387748a11afacbe438",
+  "format": "BWM2",
+  "phases": [
+    "discard",
+    "after_discard",
+    "after_pegging",
+    "after_pone"
+  ],
+  "scoresPerAxis": 121,
+  "bytes": 468528,
+  "experiment": "benchmarks/model284/board-wp-comparison",
+  "source": "38,028 distinct complete Ace-involved trajectories; original 28.3 or 28.3.fast versus 28.4, 20.6, Model 31, evolving 29.0, or original 28.3. Only 200 were verified original Ace self-play.",
+  "split": "Deal seeds grouped before replay: 22,637 training games, 7,645 tuning games, 7,746 held-out games. The retained binary is the tested finalist, without a post-test refit.",
+  "method": "Replay ordered scoring events across starting scores. For each phase, smooth the difference between actual winners and predictions from replay on the opposite training fold. Tune bandwidth and shrinkage on validation deals.",
+  "correctionBandwidthAndShrinkage": [
+    [
+      1,
+      8192
+    ],
+    [
+      1,
+      8192
+    ],
+    [
+      8,
+      2048
+    ],
+    [
+      1,
+      8192
+    ]
+  ],
+  "heldOut": {
+    "visits": 275492,
+    "seeds": 3902,
+    "brier": 0.174188037673736,
+    "delta": -5.702766006121938e-05,
+    "ci95": [
+      -0.00013478109441794476,
+      2.0725774295505983e-05
+    ]
+  },
+  "pairedScreen": {
+    "model": "28.3.fast with only the board matrix changed",
+    "seed": 810536479,
+    "pairs": 128,
+    "wins": 129,
+    "losses": 127,
+    "pairedWinRateCI95": [
+      0.4809,
+      0.527
+    ]
+  }
+}

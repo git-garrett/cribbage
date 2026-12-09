@@ -561,6 +561,7 @@ impl ModelPlayout {
                 [scores[self.game.dealer.index()], scores[self.game.pone.index()]]
             }),
             model284_segment: None,
+            use_model284_board: false,
             ai_score: self.game.player(side).score,
             human_score: self.game.player(opponent).score,
             ai_hand: self.game.player(side).hand.clone(),

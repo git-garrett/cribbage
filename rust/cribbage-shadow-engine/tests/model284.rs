@@ -65,7 +65,7 @@ fn assert_exact(actual: &Decision, expected: &Decision) {
 }
 
 #[test]
-fn model284_matches_production_pegging_and_all_review_paths() {
+fn model284_uses_its_own_pegging_values_consistently_across_review_and_shared_cache() {
     let root = root();
     for role in ["dealer", "pone"] {
         let history = if role == "dealer" {
@@ -79,22 +79,21 @@ fn model284_matches_production_pegging_and_all_review_paths() {
                 parse_decision_input(&format!("model={MODEL_28_3_FAST};{fields}")).unwrap();
             let candidate = parse_decision_input(&format!("model=28.4;{fields}")).unwrap();
             assert_eq!(candidate.model, MODEL_28_4);
-            let expected = evaluate_decision(&baseline, &root).unwrap();
+            let original = evaluate_decision(&baseline, &root).unwrap();
+            let updated = evaluate_decision(&candidate, &root).unwrap();
             let cache = Model13HandCache::new();
             for input in [&candidate, &baseline, &candidate] {
                 let actual =
                     evaluate_decision_with_caches(input, &root, None, Some(&cache)).unwrap();
-                assert_exact(&actual, &expected);
+                assert_exact(&actual, if input.model == MODEL_28_4 { &updated } else { &original });
             }
             // Include the alternative, not just the recommended action.
             for card in [4, 9] {
-                let before = review_decision(&baseline, &[card], &root).unwrap();
                 let after = review_decision(&candidate, &[card], &root).unwrap();
-                assert_exact(&after.selected, &before.selected);
-                assert_exact(&after.recommended, &before.recommended);
+                assert_exact(&after.recommended, &updated);
                 assert_exact(
                     &evaluate_selected_decision(&candidate, &[card], &root).unwrap(),
-                    &before.selected,
+                    &after.selected,
                 );
             }
             assert_eq!(candidate.model, MODEL_28_4);
