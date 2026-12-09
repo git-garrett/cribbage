@@ -1,5 +1,6 @@
 pub mod artifacts;
 pub mod board;
+#[path = "board_matrix_ace.rs"]
 pub mod board_matrix;
 pub mod cards;
 pub mod decision;
@@ -10,6 +11,11 @@ pub mod joint_scores;
 pub mod model;
 pub mod model132;
 pub mod model1323;
+pub mod model284_crib_ranks;
+mod model284_corrections;
+mod model284_beliefs;
+#[cfg(test)]
+mod model284_late_tests;
 mod model20_discards;
 mod model203_discards;
 mod model203_crib;

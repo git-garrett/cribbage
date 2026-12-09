@@ -1,0 +1,317 @@
+{
+  "afterWorkerSha256": "99eb51c9a0914a6986ece692c7bd9e4e3319bb4f16d440fcc709f94534da6f92",
+  "beforeWorkerSha256": "8cd1b8099a57607f011d14aff0ed9cc0d7d64acf2a6ac2385d0fd29a4c2a2c85",
+  "beliefsManifestSha256": "0de3b019dfc9fb08fa0d028006d94c382df0d10ba49b7eed252a49cee00ed408",
+  "complete": true,
+  "measurements": [
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "before",
+      "repeat": 0,
+      "seconds": 14.583813916891813
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "after",
+      "repeat": 0,
+      "seconds": 15.557661624858156
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": -0.04921130681961586,
+        "winProbability": 0.5395226417318736
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "ace",
+      "repeat": 0,
+      "seconds": 14.036942166974768
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": -0.04921130681961586,
+        "winProbability": 0.5395226417318736
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "ace",
+      "repeat": 1,
+      "seconds": 16.157067999942228
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "after",
+      "repeat": 1,
+      "seconds": 11.844901958014816
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "before",
+      "repeat": 1,
+      "seconds": 13.349944333080202
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "after",
+      "repeat": 2,
+      "seconds": 12.025857042055577
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": 0.15077709113542484,
+        "winProbability": 0.546300457832753
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "before",
+      "repeat": 2,
+      "seconds": 15.212138915900141
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 16,
+        "ev": -0.04921130681961586,
+        "winProbability": 0.5395226417318736
+      },
+      "fixture": "20.0-left-g0-h1-s0",
+      "model": "ace",
+      "repeat": 2,
+      "seconds": 13.756434875074774
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "before",
+      "repeat": 0,
+      "seconds": 1.0996821669396013
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "after",
+      "repeat": 0,
+      "seconds": 0.9120419579558074
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.4270119285829748,
+        "winProbability": 0.6606883114862001
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "ace",
+      "repeat": 0,
+      "seconds": 0.9845031669829041
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.4270119285829748,
+        "winProbability": 0.6606883114862001
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "ace",
+      "repeat": 1,
+      "seconds": 1.0000469158403575
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "after",
+      "repeat": 1,
+      "seconds": 0.9559759579133242
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "before",
+      "repeat": 1,
+      "seconds": 1.0190098329912871
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "after",
+      "repeat": 2,
+      "seconds": 0.9547361249569803
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.5175572157793416,
+        "winProbability": 0.6513404383052436
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "before",
+      "repeat": 2,
+      "seconds": 1.0469177910126746
+    },
+    {
+      "decision": {
+        "action": "play",
+        "cardId": 15,
+        "ev": 2.4270119285829748,
+        "winProbability": 0.6606883114862001
+      },
+      "fixture": "20.1-left-g0-h1-s1",
+      "model": "ace",
+      "repeat": 2,
+      "seconds": 0.9629519160371274
+    }
+  ],
+  "parity": [
+    {
+      "exact": true,
+      "fixture": "20.0-left-g0-h1-s0",
+      "handStartScores": [
+        0,
+        0
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.1-left-g0-h1-s1",
+      "handStartScores": [
+        0,
+        0
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.0-left-g0-h1-s0",
+      "handStartScores": [
+        110,
+        0
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.1-left-g0-h1-s1",
+      "handStartScores": [
+        110,
+        0
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.0-left-g0-h1-s0",
+      "handStartScores": [
+        0,
+        112
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.1-left-g0-h1-s1",
+      "handStartScores": [
+        0,
+        112
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.0-left-g0-h1-s0",
+      "handStartScores": [
+        110,
+        112
+      ]
+    },
+    {
+      "exact": true,
+      "fixture": "20.1-left-g0-h1-s1",
+      "handStartScores": [
+        110,
+        112
+      ]
+    }
+  ],
+  "parityCases": 8,
+  "scope": "Two opening positions, three warm reversed-order repetitions; not a whole-game throughput or strength estimate.",
+  "sourceCommit": "57c9f4c57e9ca81b1e3f0619571c0ccdce64bb96",
+  "summary": [
+    {
+      "afterOverAce": 0.8971108389746059,
+      "fixture": "20.0-left-g0-h1-s0",
+      "meanSeconds": {
+        "ace": 14.65014834733059,
+        "after": 13.142806874976182,
+        "before": 14.381965721957386
+      },
+      "reductionPercent": 8.616060355986955,
+      "speedup": 1.0942841859253485
+    },
+    {
+      "afterOverAce": 0.9576767180878897,
+      "fixture": "20.1-left-g0-h1-s1",
+      "meanSeconds": {
+        "ace": 0.9825006662867963,
+        "after": 0.940918013608704,
+        "before": 1.0552032636478543
+      },
+      "reductionPercent": 10.830638415964,
+      "speedup": 1.121461432756327
+    }
+  ]
+}

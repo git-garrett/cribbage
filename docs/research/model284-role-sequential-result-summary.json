@@ -1,0 +1,42 @@
+{
+  "complete": true,
+  "games": 10000,
+  "pairs": 5000,
+  "sourceCommit": "42c86b99b6de3208184e069dc77db427d9cab66c",
+  "candidate": "schell_table-peg_table-28.4",
+  "opponent": "schell_table-peg_table-28.3.fast",
+  "wins": {
+    "candidate": 4990,
+    "opponent": 5010
+  },
+  "candidateWinRate": 0.499,
+  "candidateMeanMargin": -0.2712,
+  "sequentialInference": {
+    "alpha": 0.05,
+    "anytime95": [
+      0.4895777024257768,
+      0.5084158884676526
+    ],
+    "bets": [
+      0.01,
+      0.02,
+      0.04,
+      0.08,
+      0.16,
+      0.32,
+      0.64,
+      1
+    ],
+    "candidateSweeps": 388,
+    "checkpointPairs": 100,
+    "finished": true,
+    "maximumGames": 10000,
+    "method": "paired-fixed-bet-mixture-v1",
+    "opponentSweeps": 398,
+    "pairs": 5000,
+    "reason": "game_cap",
+    "splits": 4214,
+    "winner": null
+  },
+  "durableRoot": "/Volumes/TerraMasterWDBlue/Dev/cribbage/benchmarks/model284/roles-vs-ace-10k-20261127-v1"
+}

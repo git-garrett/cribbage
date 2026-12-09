@@ -48,6 +48,14 @@ impl Model203DiscardAsset {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, String> {
+        Self::decode_for_model(bytes, "20.3")
+    }
+
+    pub(crate) fn decode_model284_candidate(bytes: &[u8]) -> Result<Self, String> {
+        Self::decode_for_model(bytes, "28.4")
+    }
+
+    fn decode_for_model(bytes: &[u8], model: &str) -> Result<Self, String> {
         let mut reader = Reader { bytes, position: 0 };
         if reader.take(8)? != b"M203OD01" {
             return Err("unsupported Model 20.3 discard asset".into());
@@ -64,7 +72,7 @@ impl Model203DiscardAsset {
             return Err("Model 20.3 discard payload checksum/length mismatch".into());
         }
         let metadata: serde_json::Value = serde_json::from_slice(reader.take(metadata_len)?).map_err(|e| e.to_string())?;
-        if metadata["schemaVersion"] != version || metadata["modelVersion"] != "20.3" {
+        if metadata["schemaVersion"] != version || metadata["modelVersion"] != model {
             return Err("invalid Model 20.3 discard provenance".into());
         }
         let pairs = enumerate_rank_count_keys(2).iter().map(|key| {
@@ -130,15 +138,20 @@ impl Model203DiscardAsset {
         Ok(Self { per_combination, pairs, suits: suits.try_into().map_err(|_| "missing suit role")?, fingerprint: hash })
     }
 
+    pub(crate) fn per_physical_pair(&self, role: Role, keep: &[u8; 13]) -> Result<&[f64], String> {
+        let row = keep_index(keep)? + if role == Role::Dealer { 0 } else { 1820 };
+        Ok(&self.per_combination[row * 91..(row + 1) * 91])
+    }
+
     pub(crate) fn conditioned(&self, role: Role, keep: &[u8; 13], own_six: &[u8; 13], cut: u8) -> Result<Vec<([u8; 13], f64)>, String> {
         if cut >= 13 { return Err("invalid cut rank".into()); }
-        let index = keep_index(keep)? + if role == Role::Dealer { 0 } else { 1820 };
+        let weights = self.per_physical_pair(role, keep)?;
         let mut available = [0; 13];
         for rank in 0..13 {
             available[rank] = 4_u8.checked_sub(keep[rank]).and_then(|n| n.checked_sub(own_six[rank])).ok_or("impossible hidden world")?;
         }
         let mut variants = Vec::with_capacity(91);
-        for ((discard, a, b), weight) in self.pairs.iter().zip(&self.per_combination[index*91..(index+1)*91]) {
+        for ((discard, a, b), weight) in self.pairs.iter().zip(weights) {
             let x = available[*a];
             let combinations = if a == b { f64::from(x * x.saturating_sub(1))/2.0 } else { f64::from(x * available[*b]) };
             let copies = available[cut as usize].saturating_sub(discard[cut as usize]);

@@ -6,6 +6,23 @@ use crate::model20_discards::SuitedDiscardRates;
 type Ranks = [u8; 13];
 type Joint = Vec<(u8, u8, f64)>; // opposing show, crib, probability
 
+#[derive(Debug, PartialEq)]
+enum Execution {
+    Reference,
+    ExactTables,
+    OpeningAssets,
+}
+
+fn execution(input: &DecisionInput) -> Execution {
+    if input.model284_segment.is_some() {
+        Execution::ExactTables
+    } else if input.model == MODEL_28_3_FAST {
+        Execution::OpeningAssets
+    } else {
+        Execution::Reference
+    }
+}
+
 pub(super) struct Values {
     forecasts: Vec<crate::model1323::PegCandidateForecast>,
     probabilities: Vec<f64>,
@@ -47,8 +64,19 @@ pub(super) fn forecast(
     let observation = model1323_observation(input);
     let assets = tables.pegging_policy_assets(input)?;
     let prepared = assets.prepare_decision(&observation)?;
-    let forecasts = if input.model==MODEL_28_3_FAST {prepared.forecast_score_blocks_fast(actions)?}else{prepared.forecast_score_blocks_conditioned(actions)?};
-    value(input, tables, &observation, forecasts)
+    let own_show = own_hand_score(input);
+    let forecasts = match execution(input) {
+        Execution::Reference => prepared.forecast_score_blocks_conditioned(actions)?,
+        Execution::ExactTables => prepared.forecast_score_blocks_exact_tables(actions, own_show)?,
+        Execution::OpeningAssets => prepared.forecast_score_blocks_fast(actions)?,
+    };
+    value(input, tables, &observation, forecasts, own_show)
+}
+
+fn own_hand_score(input: &DecisionInput) -> u8 {
+    let mut hand = input.ai_table.clone();
+    hand.extend(&input.ai_hand);
+    score_hand(&hand, input.turn_card, false)
 }
 
 fn value(
@@ -56,6 +84,7 @@ fn value(
     tables: &RuntimeTables,
     observation: &crate::model132::Model132Observation,
     forecasts: Vec<crate::model1323::ScoreBlockForecast>,
+    own_show: u8,
 ) -> Result<Values, String> {
     let assets = tables.pegging_policy_assets(input)?;
     let table = tables
@@ -70,9 +99,6 @@ fn value(
     for c in &known {
         masks[c.rank as usize] &= !(1 << c.suit);
     }
-    let mut own = input.ai_table.clone();
-    own.extend(&input.ai_hand);
-    let own_show = score_hand(&own, input.turn_card, false) as i32;
     let mut joints: HashMap<Ranks, Joint> = HashMap::new();
     let mut memo = HashMap::new();
     let mut probabilities = Vec::with_capacity(forecasts.len());
@@ -102,7 +128,7 @@ fn value(
                             &mut board,
                             input.role,
                             scores,
-                            own_show,
+                            i32::from(own_show),
                             i32::from(show),
                             i32::from(crib),
                         ),
@@ -332,6 +358,71 @@ fn crib_suits(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn segmented_beliefs_use_exact_tables_without_opening_assets() {
+        let mut input = fixture("role=pone;aiHand=4,9;ownDiscards=1,6;turnCard=11");
+        input.model284_segment = Some(0);
+        assert_eq!(execution(&input), Execution::ExactTables);
+        input.model = MODEL_28_3_FAST.into();
+        assert_eq!(execution(&input), Execution::ExactTables);
+    }
+
+    #[test]
+    fn production_and_reference_execution_stay_unchanged() {
+        let mut input = fixture("role=pone;aiHand=4,9;ownDiscards=1,6;turnCard=11");
+        assert_eq!(execution(&input), Execution::Reference);
+        input.model = MODEL_28_3_FAST.into();
+        assert_eq!(execution(&input), Execution::OpeningAssets);
+    }
+
+    #[test]
+    #[ignore = "requires checksum-pinned segmented belief assets"]
+    fn segmented_exact_tables_preserve_forecasts_and_root_values() {
+        let tables = RuntimeTables::new(&root());
+        let mut checked = Vec::new();
+        for (segment, scores) in [[109,111],[110,111],[109,112],[110,112]].into_iter().enumerate() {
+            for role in ["dealer", "pone"] {
+                let (own, other) = if role == "dealer" { (scores[0],scores[1]) } else { (scores[1],scores[0]) };
+                // Mixed suits isolate the exact-table acceleration from private suit scoring.
+                let history = if role == "dealer" {
+                    "aiHand=0,17;aiTable=3,9;humanTable=2,5,13;humanHandCount=1;plays=2,3,5,9,13;count=24;last=human;pegHistory=o2,s3,o5,s9,o0"
+                } else {
+                    "aiHand=17,9;aiTable=0,3;humanTable=2,5;humanHandCount=2;plays=0,2,3,5;count=14;last=human;pegHistory=s0,o2,s3,o5"
+                };
+                let input = parse_decision_input(&format!(
+                    "model=28.4;kind=peg;role={role};ownDiscards=1,6;turnCard=11;dealerStartScore={};poneStartScore={};aiScore={};humanScore={};{history}",
+                    scores[0],scores[1],own+1,other+1,
+                )).unwrap();
+                let input = with_execution_model(&input).unwrap().unwrap();
+                assert_eq!(input.model284_segment, Some(segment));
+                assert_eq!(execution(&input), Execution::ExactTables);
+                let observation = model1323_observation(&input);
+                let assets = tables.pegging_policy_assets(&input).unwrap();
+                let prepared = assets.prepare_decision(&observation).unwrap();
+                let actions = observation.legal_actions();
+                let reference = prepared.forecast_score_blocks_conditioned(&actions).unwrap();
+                let optimized = prepared.forecast_score_blocks_exact_tables(&actions, own_hand_score(&input)).unwrap();
+                assert_eq!(reference.len(), optimized.len());
+                for (a,b) in reference.iter().zip(&optimized) {
+                    assert_eq!(a.forecast.action,b.forecast.action);
+                    assert_eq!(a.forecast.outcomes,b.forecast.outcomes);
+                    assert_eq!(a.forecast.posterior_worlds,b.forecast.posterior_worlds);
+                    assert_eq!(a.forecast.evaluated_worlds,b.forecast.evaluated_worlds);
+                    assert_eq!(a.conditioned,b.conditioned);
+                }
+                let expected = value(&input,&tables,&observation,reference,own_hand_score(&input)).unwrap();
+                let actual = forecast(&input,&tables,&actions).unwrap();
+                assert_eq!(expected.probabilities,actual.probabilities);
+                assert_eq!(format!("{:?}",expected.select(&input,&input.ai_hand).unwrap()),
+                           format!("{:?}",actual.select(&input,&input.ai_hand).unwrap()));
+                checked.push(serde_json::json!({"role":role,"segment":segment,"exact":true}));
+            }
+        }
+        if let Ok(path) = std::env::var("CRIBBAGE_284_SPEED_PARITY_REPORT") {
+            std::fs::write(path,serde_json::to_vec_pretty(&serde_json::json!({"complete":true,"cases":checked})).unwrap()).unwrap();
+        }
+    }
     fn root() -> String {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -339,6 +430,15 @@ mod tests {
             .unwrap()
             .into()
     }
+    #[test]
+    fn own_show_includes_played_cards_flush_and_nobs() {
+        for (cut, bonus) in [(12, 6), (25, 4)] {
+            let input = fixture(&format!("role=pone;aiTable=0,10;aiHand=3,7;turnCard={cut};ownDiscards=1,6"));
+            let ranks = crate::cards::rank_counts(&[input.ai_table.clone(), input.ai_hand.clone()].concat());
+            assert_eq!(own_hand_score(&input), crate::cards::score_four_rank_counts(&ranks, input.turn_card.rank) + bonus);
+        }
+    }
+
     fn fixture(fields: &str) -> DecisionInput {
         parse_decision_input(&format!("model={MODEL_28_3};kind=peg;{fields}")).unwrap()
     }
@@ -532,7 +632,7 @@ mod tests {
         let old_wall = start.elapsed().as_secs_f64();
         let start = std::time::Instant::now();
         let before = cpu();
-        let values = value(&input, tables, &o, f).unwrap();
+        let values = value(&input, tables, &o, f, own_hand_score(&input)).unwrap();
         let new_cpu = cpu() - before;
         let new_wall = start.elapsed().as_secs_f64();
         let old_decision =
